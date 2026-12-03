@@ -47,10 +47,13 @@ export function reconcileCharge(input: {
   clientAmount: number;
   mode: PriceMode;
   quote: PriceQuote | null;
+  /** Wallet credits the server will deduct for this order (F CFA). The client amount is net of them. */
+  credits?: number;
   tolerance?: number;
 }): ReconcileResult {
   const tol = input.tolerance ?? PRICE_TOLERANCE_XOF;
   const A = Math.round(input.clientAmount);
+  const credits = Math.max(0, Math.round(Number(input.credits) || 0));
   const q = input.quote;
   if (!q) return { ok: true, charge: A, adjusted: false, reason: 'no_quote' };
 
@@ -58,23 +61,25 @@ export function reconcileCharge(input: {
   const R = q.regular_total;
   const D = R - S;
 
-  if (D <= 0) {
-    // No promo on this order: same rule as today (never accept less than the tickets cost).
-    if (A < S - tol) return { ok: false, code: 'PRICE_CHANGED', expected_min: S };
-    return { ok: true, charge: A, adjusted: false, reason: 'no_promo' };
-  }
+  // No promo on this order: exactly today's behaviour (no new rejection).
+  if (D <= 0) return { ok: true, charge: A, adjusted: false, reason: 'no_promo' };
+
+  // What the client believes the tickets (+ add-ons) cost before credits.
+  const belief = A + credits;
 
   if (input.mode === 'effective') {
     // The client knows about promos: its amount must already include the server price.
-    if (A < S - tol) return { ok: false, code: 'PRICE_CHANGED', expected_min: S };
+    if (belief < S - tol) return { ok: false, code: 'PRICE_CHANGED', expected_min: S };
     return { ok: true, charge: A, adjusted: false, reason: 'strict' };
   }
 
   // Legacy client (no price_mode): it only knows the regular price.
-  if (A >= R - tol) {
+  if (belief >= R - tol) {
+    const charge = A - D;
+    if (charge < 1) return { ok: false, code: 'PRICE_CHANGED', expected_min: S };
     // Charge the promo price: never more than the buyer was shown as final.
-    return { ok: true, charge: A - D, adjusted: true, reason: 'legacy_adjusted' };
+    return { ok: true, charge, adjusted: true, reason: 'legacy_adjusted' };
   }
-  if (A >= S - tol) return { ok: true, charge: A, adjusted: false, reason: 'as_sent' };
+  if (belief >= S - tol) return { ok: true, charge: A, adjusted: false, reason: 'as_sent' };
   return { ok: false, code: 'PRICE_CHANGED', expected_min: S };
 }

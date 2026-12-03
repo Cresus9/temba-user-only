@@ -13,11 +13,19 @@ test('parseQuote refuses missing or partly stamped data', () => {
   assert.equal(parseQuote({ total: 0, regular_total: 0, stamped: 0, tickets: 0 }), null);
   assert.deepEqual(parseQuote({ total: '7000', regular_total: 10000, stamped: 2, tickets: 2 }), quote(7000, 10000));
 });
-test('no promo: reject below price, accept at or above', () => {
+test('no promo: exactly today\'s behaviour, never a new rejection', () => {
   const q = quote(10000, 10000);
   assert.equal(reconcileCharge({ clientAmount: 10000, mode: undefined, quote: q }).ok, true);
   assert.equal(reconcileCharge({ clientAmount: 12000, mode: 'effective', quote: q }).ok, true);
-  assert.equal(reconcileCharge({ clientAmount: 9000, mode: undefined, quote: q }).ok, false);
+  assert.deepEqual(reconcileCharge({ clientAmount: 9000, mode: undefined, quote: q }), { ok: true, charge: 9000, adjusted: false, reason: 'no_promo' });
+});
+test('credits count toward what the client believes', () => {
+  // promo 7000 (regular 10000), client pays 5000 + 2000 credits
+  assert.deepEqual(reconcileCharge({ clientAmount: 5000, credits: 2000, mode: 'effective', quote: quote(7000, 10000) }), { ok: true, charge: 5000, adjusted: false, reason: 'strict' });
+  // legacy: 8000 + 2000 credits = regular -> charge 8000 - 3000
+  assert.equal((reconcileCharge({ clientAmount: 8000, credits: 2000, mode: undefined, quote: quote(7000, 10000) }) as any).charge, 5000);
+  // legacy adjust that would go to zero is refused
+  assert.equal(reconcileCharge({ clientAmount: 3000, credits: 7000, mode: undefined, quote: quote(7000, 10000) }).ok, false);
 });
 test('new client with promo charges what it sent', () => {
   const r = reconcileCharge({ clientAmount: 7000, mode: 'effective', quote: quote(7000, 10000) });

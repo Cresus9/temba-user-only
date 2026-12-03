@@ -388,6 +388,7 @@ Deno.serve(async (req) => {
         clientAmount: Number(payload.amount_major),
         mode: payload.price_mode === 'effective' ? 'effective' : undefined,
         quote: quoteError ? null : parseQuote(rawQuote),
+        credits: creditsFromPayload(payload.credits_major),
       });
       if (!reconciled.ok) {
         if (heldOrderId) {
