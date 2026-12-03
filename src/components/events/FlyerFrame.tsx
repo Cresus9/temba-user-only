@@ -15,7 +15,7 @@ export default function FlyerFrame({
 }: {
   src?: string | null;
   alt: string;
-  ratio?: '4/5' | '16/9' | '16/10' | '2/1';
+  ratio?: '4/5' | '16/9' | '2/1';
   past?: boolean;
   eager?: boolean;
   className?: string;
@@ -28,7 +28,7 @@ export default function FlyerFrame({
   const srcSet = !useOriginal ? flyerSrcSet(src) : undefined;
   const backdrop = (!useOriginal && resizedImageUrl(src, 64, 50)) || src || '';
   const [reveal, setReveal] = useState(!prefersDataSaver());
-  const ratioClass = ratio === '2/1' ? 'aspect-[2/1]' : ratio === '16/9' ? 'aspect-video' : ratio === '16/10' ? 'aspect-[16/10]' : 'aspect-[4/5]';
+  const ratioClass = ratio === '2/1' ? 'aspect-[2/1]' : ratio === '16/9' ? 'aspect-video' : 'aspect-[4/5]';
   const show = Boolean(src) && !broken && reveal;
 
   return (

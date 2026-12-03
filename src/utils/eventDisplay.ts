@@ -82,17 +82,13 @@ export function cityName(key: ReturnType<typeof cityKey> | string): string {
   return key;
 }
 
-export type CategoryKind = 'concert' | 'festival' | 'cinema' | 'sport' | 'attraction' | 'other';
+export type CategoryKind = 'concert' | 'festival' | 'cinema' | 'attraction' | 'other';
 
 export function categoryKind(name?: string | null): CategoryKind {
-  const n = (name || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  if (n.includes('cin') || n.includes('cinema') || n.includes('film')) return 'cinema';
-  if (n.includes('concert') || n.includes('music') || n.includes('musique')) return 'concert';
+  const n = (name || '').toLowerCase();
+  if (n.includes('concert') || n.includes('music')) return 'concert';
   if (n.includes('festival')) return 'festival';
-  if (n.includes('sport') || n.includes('football') || n.includes('match')) return 'sport';
+  if (n.includes('cin') || n.includes('cinema')) return 'cinema';
   if (n.includes('attract')) return 'attraction';
   return 'other';
 }

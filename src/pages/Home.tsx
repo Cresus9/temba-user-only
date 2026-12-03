@@ -1,10 +1,12 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, type UIEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarBlank,
   CalendarDots,
   CaretDown,
+  CaretLeft,
+  CaretRight,
   ChartLineUp,
   Coins,
   Confetti,
@@ -17,7 +19,6 @@ import {
   Scan,
   SealCheck,
   TreePalm,
-  Trophy,
   WhatsappLogo,
 } from '@phosphor-icons/react';
 import { useEvents } from '../context/EventContext';
@@ -27,12 +28,16 @@ import AppBand from '../components/design/AppBand';
 import HomeRails from '../components/events/HomeRails';
 import { type QuickFilterState } from '../components/events/QuickFilters';
 import { useEventSchedule } from '../hooks/useEventSchedule';
-import { dedupeEvents } from '../utils/eventDisplay';
+import { shortPlace } from '../utils/eventGeo';
+import { formatCalendarDate, formatEventTime } from '../utils/formatters';
+import { eventPricePresentation } from '../utils/labels';
+import { eventPublicPath } from '../utils/eventPath';
+import { dedupeEvents, isPastSpan, spanFor } from '../utils/eventDisplay';
+import FlyerFrame from '../components/events/FlyerFrame';
 const CHIP = [
   { kind: 'concert' as const, label: 'Concerts', icon: MusicNotes, to: '/events?category=concerts' },
   { kind: 'festival' as const, label: 'Festivals', icon: Confetti, to: '/events?category=festivals' },
   { kind: 'cinema' as const, label: 'Cinéma', icon: FilmSlate, to: '/events?category=cinema' },
-  { kind: 'sport' as const, label: 'Sport', icon: Trophy, to: '/categories/sport' },
   { kind: 'attraction' as const, label: 'Attractions', icon: TreePalm, to: '/attractions' },
 ];
 
@@ -50,6 +55,8 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [where, setWhere] = useState('Ouagadougou');
   const [when, setWhen] = useState('');
+  const [slide, setSlide] = useState(0);
+  const featuredScroller = useRef<HTMLDivElement>(null);
   const whenLabel =
     when === 'today' ? 'Ce soir' : when === 'weekend' ? 'Ce week-end' : when === 'week' ? 'Cette semaine' : 'Toutes les dates';
 
@@ -70,11 +77,47 @@ export default function Home() {
     navigate(`/events${params.toString() ? `?${params}` : ''}`);
   };
 
+  const featured = useMemo(() => {
+    const pool = dedupeEvents([...(filteredEvents ?? []), ...permanent]);
+    const flagged = pool.filter((event) => event.featured && (event.is_permanent || !isPastSpan(spans.get(event.id) ?? spanFor(event))));
+    const list = (flagged.length ? flagged : pool.filter((event) => event.image_url && (event.is_permanent || !isPastSpan(spans.get(event.id) ?? spanFor(event))))).slice(0, 2);
+    return list.sort((a, b) => {
+      if (Boolean(a.is_permanent) !== Boolean(b.is_permanent)) return a.is_permanent ? 1 : -1;
+      return String(a.date || '').localeCompare(String(b.date || ''));
+    });
+  }, [filteredEvents, permanent, spans]);
+
+  const goToSlide = (next: number) => {
+    if (featured.length === 0) return;
+    const i = ((next % featured.length) + featured.length) % featured.length;
+    setSlide(i);
+    const el = featuredScroller.current;
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' });
+  };
+
+  const onFeaturedScroll = (event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    if (!el.clientWidth) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    setSlide((n) => (i >= 0 && i < featured.length && i !== n ? i : n));
+  };
+
+  const featuredKind = (event: (typeof featured)[number]) => (
+    event.is_permanent
+      ? 'Attraction'
+      : kinds.get(event.id) === 'concert'
+        ? 'Concert · Musique'
+        : kinds.get(event.id) === 'festival'
+          ? 'Festival'
+          : kinds.get(event.id) === 'cinema'
+            ? 'Cinéma'
+            : 'Événement'
+  );
   const categoryCounts = useMemo(() => {
-    const counts = { concert: 0, festival: 0, cinema: 0, sport: 0, attraction: permanent.length };
+    const counts = { concert: 0, festival: 0, cinema: 0, attraction: permanent.length };
     (filteredEvents ?? []).forEach((event) => {
       const kind = kinds.get(event.id);
-      if (kind === 'concert' || kind === 'festival' || kind === 'cinema' || kind === 'sport') counts[kind] += 1;
+      if (kind === 'concert' || kind === 'festival' || kind === 'cinema') counts[kind] += 1;
     });
     return counts;
   }, [filteredEvents, kinds, permanent.length]);
@@ -93,7 +136,7 @@ export default function Home() {
           <DomePattern variant="hero" className="hidden object-right-bottom md:block" />
           <DomePattern variant="hero-mobile" className="object-right-bottom md:hidden" />
         </div>
-        <div className="relative grid min-w-0 items-center gap-5 px-5 pb-5 pt-16 md:gap-8 md:pb-8 md:pt-20 min-[1100px]:px-16 min-[1100px]:pb-14 min-[1100px]:pt-[104px] min-[1440px]:px-20">
+        <div className="relative grid min-w-0 items-center gap-5 px-5 pb-5 pt-16 md:gap-8 md:pb-8 md:pt-20 min-[1100px]:grid-cols-[minmax(0,680px)_440px] min-[1100px]:justify-between min-[1100px]:px-16 min-[1100px]:pb-14 min-[1100px]:pt-[104px] min-[1440px]:px-20">
           <div>
             <p className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-white/80 md:text-[13.5px]"><i className="h-1.5 w-1.5 rounded-full bg-[#F6B84A]" /> Billetterie officielle · Burkina Faso · Côte d’Ivoire</p>
             <h1 className="mt-2 max-w-[680px] font-display text-[30px] font-bold leading-[1.08] tracking-[-0.04em] text-white md:mt-4 md:text-[60px] md:leading-none">
@@ -199,6 +242,54 @@ export default function Home() {
             </div>
           </div>
 
+          {featured.length > 0 && (
+            <div className="min-w-0">
+              <div
+                ref={featuredScroller}
+                onScroll={onFeaturedScroll}
+                className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden"
+              >
+                {featured.map((event) => (
+                  <div key={event.id} className="w-full min-w-full shrink-0 snap-start">
+                    <Link to={eventPublicPath(event)} className="grid grid-cols-[112px_minmax(0,1fr)] overflow-hidden rounded-2xl bg-white text-ink min-[1100px]:grid-cols-[200px_minmax(0,1fr)]">
+                      <div className="relative min-h-[140px] min-w-0 overflow-hidden min-[1100px]:min-h-[250px]">
+                        <FlyerFrame src={event.image_url} alt={event.title} eager className="absolute inset-0 h-full w-full rounded-none" />
+                        <span className="absolute left-2 top-2 rounded-md bg-[#F6B84A] px-2 py-1 text-[12px] font-semibold text-ink">À la une</span>
+                      </div>
+                      <div className="flex min-w-0 flex-col p-3.5 min-[1100px]:p-5">
+                        <p className="text-[12px] font-semibold text-ink-3">{featuredKind(event)}</p>
+                        <p className="mt-2 text-[13px] font-semibold text-brand">{event.is_permanent ? 'Ouvert tous les jours' : `${formatCalendarDate(event.date, { weekday: 'short', day: 'numeric', month: 'short' }, event.timezone)}${formatEventTime(event.time) ? ` · ${formatEventTime(event.time)}` : ''}`}</p>
+                        <p className="mt-1 font-display text-[17px] font-bold leading-tight min-[1100px]:text-[22px]">{event.title}</p>
+                        <p className="mt-1 text-[12.5px] text-ink-3 min-[1100px]:text-[13.5px]">{shortPlace(event.location, event.city).label}</p>
+                        <p className="mt-auto pt-2 text-[14px] font-semibold">{eventPricePresentation(event).label}</p>
+                        <span className="mt-3 hidden h-[42px] items-center justify-center rounded-[10px] bg-brand text-[14.5px] font-semibold text-white min-[1100px]:inline-flex">Voir l’événement <ArrowRight size={16} /></span>
+                      </div>
+                    </Link>
+                  </div>
+                ))}
+              </div>
+              {featured.length > 1 && (
+                <div className="mt-3 flex items-center gap-3 text-[13.5px] text-white/80">
+                  <span className="flex gap-1.5">
+                    {featured.map((event, index) => (
+                      <button
+                        key={event.id}
+                        type="button"
+                        aria-label={`À la une ${index + 1}`}
+                        aria-current={index === slide ? 'true' : undefined}
+                        onClick={() => goToSlide(index)}
+                        className={`h-1 rounded-full ${index === slide ? 'w-8 bg-white' : 'w-4 bg-white/40'}`}
+                      />
+                    ))}
+                  </span>
+                  <span>{slide + 1} / {featured.length}</span>
+                  <span className="hidden min-w-0 flex-1 truncate min-[1100px]:inline">· Suivant : {featured[(slide + 1) % featured.length].title}</span>
+                  <button type="button" aria-label="Précédent" onClick={() => goToSlide(slide - 1)} className="hidden h-[34px] w-[34px] place-items-center rounded-full border border-white/30 min-[1100px]:grid"><CaretLeft size={15} weight="bold" /></button>
+                  <button type="button" aria-label="Suivant" onClick={() => goToSlide(slide + 1)} className="hidden h-[34px] w-[34px] place-items-center rounded-full border border-white/30 min-[1100px]:grid"><CaretRight size={15} weight="bold" /></button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
