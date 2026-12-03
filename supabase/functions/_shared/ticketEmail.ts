@@ -145,10 +145,18 @@ export async function sendTicketEmailForPayment(supabase: any, paymentId: string
     .maybeSingle();
   if (!order?.id || order.status !== "COMPLETED") return;
 
-  const { data: tickets } = await supabase
+  // PHASE 2: unit_price_paid is the price stamped when the ticket was issued (presale kept
+  // after the promo ends). Falls back to the plain select before the migration.
+  let { data: tickets, error: ticketsError } = await supabase
     .from("tickets")
-    .select("id, ticket_type_id, event_date_id")
+    .select("id, ticket_type_id, event_date_id, unit_price_paid")
     .eq("order_id", order.id);
+  if (ticketsError) {
+    ({ data: tickets } = await supabase
+      .from("tickets")
+      .select("id, ticket_type_id, event_date_id")
+      .eq("order_id", order.id));
+  }
   if (!tickets?.length) return;
 
   const { data: guest } = await supabase
@@ -263,7 +271,7 @@ export async function sendTicketEmailForPayment(supabase: any, paymentId: string
       emailTickets.push({
         id: ticket.id,
         name,
-        price: Number(type?.price || 0),
+        price: Number(ticket.unit_price_paid ?? type?.price ?? 0),
         number: String(ticket.id).slice(0, 8).toUpperCase(),
         qrSrc: `cid:${contentId}`,
         qrAlt: `QR code du billet ${index + 1} sur ${tickets.length} (${name}) pour ${event.title}`,
@@ -272,7 +280,7 @@ export async function sendTicketEmailForPayment(supabase: any, paymentId: string
       pdfTickets.push({
         id: String(ticket.id),
         name,
-        price: Number(type?.price || 0),
+        price: Number(ticket.unit_price_paid ?? type?.price ?? 0),
         index: index + 1,
         total: tickets.length,
         ...(perTicket ? { dateLabel: perTicket.dateLabel, timeLabel: perTicket.timeLabel } : {}),
