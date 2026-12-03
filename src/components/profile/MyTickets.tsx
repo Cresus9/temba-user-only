@@ -389,7 +389,7 @@ export default function MyTickets() {
                       </h3>
                       {isFreeTicket && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-[0.08em] bg-green-50 text-green-700 ring-1 ring-green-200 flex-shrink-0">
-                          Gratuit
+                          Invitation
                         </span>
                       )}
                     </div>
@@ -421,7 +421,7 @@ export default function MyTickets() {
                           className="text-[15px] font-bold text-ink tabular-nums tracking-tight"
                           style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
                         >
-                          {ticket.ticket_type.price <= 0 ? 'Gratuit' : formatCurrency(ticket.ticket_type.price, ticket.event.currency)}
+                          {ticket.ticket_type.price <= 0 ? 'Invitation' : formatCurrency(ticket.ticket_type.price, ticket.event.currency)}
                         </p>
                       </div>
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-[0.08em] ${isUpcomingTicket(ticket) ? 'bg-green-50 text-green-700 ring-1 ring-green-200' : 'bg-surf text-ink-3'}`}>
@@ -541,7 +541,7 @@ export default function MyTickets() {
                   </span>
                   {isFreeTicket && (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-[0.08em] bg-green-50 text-green-700 ring-1 ring-green-200">
-                      Gratuit
+                      Invitation
                     </span>
                   )}
                 </div>

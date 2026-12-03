@@ -293,10 +293,12 @@ export default function StripePaymentForm({
                 <span className="text-ink-mute">Sous-total</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(subtotal, currency)}</span>
               </div>
+              {(serviceFees ?? 0) > 0 && (
               <div className="flex justify-between">
                 <span className="text-ink-mute">Frais de service</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(serviceFees, currency)}</span>
               </div>
+              )}
               <div className="border-t border-line pt-2 mt-1.5">
                 <div className="flex justify-between items-baseline">
                   <span className="text-[13px] font-bold text-ink">Total</span>

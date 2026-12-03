@@ -120,7 +120,7 @@ export default function HomeRails({
       </EventRail>
 
       {SHOW_FREE_FROM_ZERO_PRICE && (
-        <EventRail title="Gratuit" subtitle="Entrée libre, sans billet payant" href="/events?free=1" count={0}>
+        <EventRail title="Entrée libre" subtitle="Sans billet payant" href="/events?free=1" count={0}>
           {null}
         </EventRail>
       )}

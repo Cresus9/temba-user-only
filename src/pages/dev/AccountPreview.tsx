@@ -5,6 +5,7 @@ import FullscreenBackdrop from '../../components/account/FullscreenBackdrop';
 import PosterTile from '../../components/account/PosterTile';
 import TicketPass from '../../components/design/TicketPass';
 import PageSEO from '../../components/SEO/PageSEO';
+import { formatCurrency } from '../../utils/formatters';
 import DashboardView, { type DashOrder, type DashPass, type DashReceived, type DashShowcase } from '../dashboard/DashboardView';
 
 const PHOTO = '/photos/awa-sissao-lg.jpg';
@@ -157,7 +158,7 @@ export default function AccountPreview() {
               <p className="truncate font-semibold">{order.eventName}</p>
               <p className="text-[13px] text-ink-3">Événement le {order.date} · Commandé le 2 nov. 2026</p>
             </div>
-            <span className="text-[14px] font-semibold">{order.total <= 0 ? 'Gratuit' : `${order.total.toLocaleString('fr-FR')} FCFA`}</span>
+            <span className="text-[14px] font-semibold">{order.total <= 0 ? 'Invitation' : formatCurrency(order.total, 'XOF')}</span>
           </div>
         ))}
       </Frame>
@@ -199,7 +200,7 @@ export default function AccountPreview() {
       <Frame active="parrainage" title="Référer et gagner">
         <p className="text-[15px] text-ink-2">Partagez votre code. Les crédits apparaissent ici dès qu’un proche achète avec.</p>
         <p className="mt-4 font-mono text-[20px]">TEMBA-EXEMPLE <span className="text-[13px] text-ink-3">(exemple)</span></p>
-        <p className="mt-2 font-display text-[28px] font-bold text-[#9A6400]">500 FCFA</p>
+        <p className="mt-2 font-display text-[28px] font-bold text-[#9A6400]">{formatCurrency(500)}</p>
       </Frame>
     );
   } else if (vue === 'parametres') {

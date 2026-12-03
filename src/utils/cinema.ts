@@ -2,7 +2,7 @@
  * Cinéma : séances d'un film (event_dates) et prix par séance.
  * Pure helpers, no network. Dates are YYYY-MM-DD read with parseLocalDate.
  */
-import { formatEventTime, parseLocalDate } from './formatters';
+import { formatCurrency, formatEventTime, parseLocalDate } from './formatters';
 
 export interface SeancePrice {
   ticket_type_id: string;
@@ -38,10 +38,9 @@ export interface FilmDetails {
   production: string | null;
 }
 
-/** "1 000 F CFA" */
+/** "1 000 F CFA" — same house format as formatCurrency. */
 export function fcfa(amount: number): string {
-  const n = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(Math.round(Number(amount) || 0));
-  return `${n.replace(/\u202f|\u00a0/g, ' ')} F CFA`;
+  return formatCurrency(amount, 'XOF');
 }
 
 /** Only the « Cinema » category (not every name that contains « cin »). */

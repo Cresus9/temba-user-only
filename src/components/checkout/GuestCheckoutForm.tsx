@@ -7,6 +7,7 @@ import { orderDateFields, type LineAllocation } from '../../utils/lineAllocation
 import { supabase } from '../../lib/supabase-client';
 import toast from 'react-hot-toast';
 import { formatCheckoutPrice } from '../../utils/formatters';
+import { buyerPayableTotal } from '../../utils/checkoutTotals';
 
 /**
  * Normalize a phone input to E.164-ish for Burkina Faso (+226).
@@ -104,12 +105,10 @@ export default function GuestCheckoutForm({
   // Use useMemo to recalculate when pricedSelections changes
   const otpExampleAmount = useMemo(() => {
     if (pricedSelections.length === 0) {
-      // Fallback to totalAmount with service fee if no priced selections yet
-      return Math.max(1, Math.round(totalAmount * 1.02));
+      return Math.max(1, buyerPayableTotal(totalAmount));
     }
     const subtotal = pricedSelections.reduce((sum, it) => sum + it.price * it.quantity, 0);
-    const serviceFee = subtotal * 0.02; // 2% service fee
-    return Math.max(1, Math.round(subtotal + serviceFee));
+    return Math.max(1, buyerPayableTotal(subtotal));
   }, [pricedSelections, totalAmount]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -226,10 +225,9 @@ export default function GuestCheckoutForm({
         currency: 'XOF'
       }));
 
-      // Calculate total (tickets + service fee + venue add-ons)
+      // Advertised ticket price + add-ons only. Buyers do not pay a platform fee.
       const subtotal = pricedSelections.reduce((sum, it) => sum + it.price * it.quantity, 0);
-      const serviceFee = subtotal * 0.02; // 2% service fee
-      const grandTotal = subtotal + serviceFee + addonTotal;
+      const grandTotal = buyerPayableTotal(subtotal, addonTotal);
 
       // Create pawaPay payment
       const idempotencyKey = `web-pawapay-${Date.now()}-${Math.random().toString(36).substring(7)}`;
@@ -700,10 +698,6 @@ export default function GuestCheckoutForm({
               <span>Sous-total</span>
               <span className="tabular-nums text-ink">{formatCheckoutPrice(totalAmount, currency)}</span>
             </div>
-            <div className="flex justify-between text-[13px] text-ink-mute">
-              <span>Frais de traitement (2%)</span>
-              <span className="tabular-nums text-ink">{formatCheckoutPrice(totalAmount * 0.02, currency)}</span>
-            </div>
             {addonTotal > 0 && (
               <div className="flex justify-between text-[13px] text-ink-mute">
                 <span>Options &amp; services</span>
@@ -716,7 +710,7 @@ export default function GuestCheckoutForm({
                 className="text-[20px] font-bold text-ink tabular-nums tracking-tight"
                 style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
               >
-                {formatCheckoutPrice(totalAmount * 1.02 + addonTotal, currency)}
+                {formatCheckoutPrice(buyerPayableTotal(totalAmount, addonTotal), currency)}
               </span>
             </div>
           </div>
@@ -734,7 +728,7 @@ export default function GuestCheckoutForm({
             ) : (
               <>
                 <span>Payer</span>
-                <span className="tabular-nums">{formatCheckoutPrice(totalAmount * 1.02, currency)}</span>
+                <span className="tabular-nums">{formatCheckoutPrice(buyerPayableTotal(totalAmount, addonTotal), currency)}</span>
                 <span aria-hidden>→</span>
               </>
             )}

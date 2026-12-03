@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase-client';
 import { metaBrowserMatch } from '../lib/metaPixel';
 import { resolveEventRef } from '../lib/attribution/eventRef';
 import { attributionCheckoutPayload } from '../utils/referralStorage';
+import { formatCurrency } from '../utils/formatters';
 
 export interface FXQuote {
   usd_cents: number;
@@ -63,7 +64,7 @@ class StripePaymentService {
       margin_bps: safeMarginBps,
       base_xof_per_usd: baseXofPerUsd,
       effective_xof_per_usd: effectiveXofPerUsd,
-      display_amount: `${xofAmountMinor.toLocaleString('fr-FR')} FCFA`,
+      display_amount: formatCurrency(xofAmountMinor, 'XOF'),
       charge_amount: `$${(usdCents / 100).toFixed(2)} USD`,
     };
   }

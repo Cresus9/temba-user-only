@@ -39,7 +39,7 @@ export default function InlineAppPromo({ className = "" }: InlineAppPromoProps) 
               {[...Array(5)].map((_, i) => (
                 <Star key={i} className="h-4 w-4 fill-yellow-400 text-yellow-400" />
               ))}
-              <span className="text-sm text-gray-500 ml-1">4.8 • Gratuit</span>
+              <span className="text-sm text-gray-500 ml-1">4.8</span>
             </div>
           </div>
         </div>

@@ -60,10 +60,12 @@ export default function BookingSummary({
             <span>Sous-total</span>
             <span>{formatCurrency(subtotal, currency)}</span>
           </div>
+          {processingFee > 0 && (
           <div className="flex justify-between text-gray-600">
             <span>Frais de service</span>
             <span>{formatCurrency(processingFee, currency)}</span>
           </div>
+          )}
           <div className="flex justify-between text-lg font-semibold text-gray-900 pt-2 border-t border-gray-200">
             <span>Total</span>
             <span>{formatCurrency(total, currency)}</span>

@@ -80,34 +80,29 @@ export function isPlaceholderEmail(email?: string | null): boolean {
 }
 
 /**
- * House price format for the checkout flow: "4 500 F CFA" (narrow no-break space
- * in the thousands, no-break spaces before "F CFA"). Other currencies fall back
- * to formatCurrency.
+ * House price format: "1 000 F CFA" (narrow no-break space in the thousands,
+ * no-break spaces around "F CFA"). A price of 0 is "0 F CFA", never "Gratuit".
  */
-export const formatCheckoutPrice = (amount: number, currency: string = 'XOF'): string => {
-  const normalized = currency?.toUpperCase?.() ?? 'XOF';
-  if (normalized === 'XOF' || normalized === 'FCFA' || normalized === 'XOF FCFA' || normalized === 'CFA' || normalized === 'F CFA') {
-    const digits = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-      .format(Math.round(Number(amount) || 0))
-      .replace(/[\u00a0\u202f ]/g, '\u202f');
-    return `${digits}\u00a0F\u00a0CFA`;
-  }
-  return formatCurrency(amount, currency);
-};
+const XOF_LABELS = new Set(['XOF', 'FCFA', 'XOF FCFA', 'CFA', 'F CFA']);
+
+export function formatXofAmount(amount: number): string {
+  const digits = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+    .format(Math.round(Number(amount) || 0))
+    .replace(/[\u00a0\u202f ]/g, '\u202f');
+  return `${digits}\u00a0F\u00a0CFA`;
+}
 
 export const formatCurrency = (amount: number, currency: string = 'XOF'): string => {
   const normalizedCurrency = currency?.toUpperCase?.() ?? 'XOF';
-
-  if (normalizedCurrency === 'XOF' || normalizedCurrency === 'FCFA' || normalizedCurrency === 'XOF FCFA') {
-    const numeric = new Intl.NumberFormat('fr-FR', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount);
-    return `${numeric} FCFA`;
+  if (XOF_LABELS.has(normalizedCurrency)) {
+    return formatXofAmount(amount);
   }
-
   return new Intl.NumberFormat('fr-FR', {
     style: 'currency',
     currency: normalizedCurrency,
   }).format(amount);
 };
+
+/** Same house format as formatCurrency for XOF; kept as a named checkout helper. */
+export const formatCheckoutPrice = (amount: number, currency: string = 'XOF'): string =>
+  formatCurrency(amount, currency);

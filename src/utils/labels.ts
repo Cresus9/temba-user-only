@@ -37,8 +37,8 @@ const TICKET_NAME_FR: Record<string, string> = {
   adult: 'Adulte',
   child: 'Enfant',
   'family pack': 'Pack famille',
-  free: 'Gratuit',
-  'free entry': 'Entrée gratuite',
+  free: 'Invitation',
+  'free entry': 'Invitation',
 };
 
 /** Display label only. Does not change the value stored on the order. */
@@ -94,7 +94,10 @@ export function eventPricePresentation(event: {
   ticket_types?: SellableTicket[] | null;
 }): { tone: PriceTone; label: string } {
   const currency = event.currency ?? 'XOF';
-  if (event.is_free === true) return { tone: 'free', label: 'Gratuit' };
+  // Never say « Gratuit ». is_free is not a database column; treat it like an unpriced listing.
+  if (event.is_free === true) {
+    return { tone: 'unpriced', label: 'Prix bientôt disponible' };
+  }
 
   const types = event.ticket_types;
   const opened = (types ?? []).filter(
@@ -125,7 +128,7 @@ export function eventPricePresentation(event: {
 
   const fallback = Number(event.price ?? NaN);
   if (SHOW_FREE_FROM_ZERO_PRICE && (!Number.isFinite(fallback) || fallback <= 0)) {
-    return { tone: 'free', label: 'Gratuit' };
+    return { tone: 'unpriced', label: 'Prix bientôt disponible' };
   }
   if (Number.isFinite(fallback) && fallback > 0) {
     return { tone: 'paid', label: formatCurrency(fallback, currency) };
@@ -169,7 +172,7 @@ export function inferTicketTier(name?: string | null, price?: number | null): Ti
 export function tierLabel(tier: TicketTier, name?: string | null): string {
   if (tier === 'vip') return 'VIP';
   if (tier === 'guest') return 'Invité d’honneur';
-  if (tier === 'free') return 'Gratuit';
+  if (tier === 'free') return 'Invitation';
   if (tier === 'multi') return ticketNameFr(name) || 'Pass multi-jours';
   return 'Pass';
 }

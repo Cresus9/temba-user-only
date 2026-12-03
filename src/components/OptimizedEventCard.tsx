@@ -1,6 +1,7 @@
 import React from 'react';
 import PosterMedia from './common/PosterMedia';
 import { shortPlace } from '../utils/eventGeo';
+import { formatCurrency } from '../utils/formatters';
 import { imagePreloader } from '../utils/imagePreloader';
 
 interface Event {
@@ -49,14 +50,6 @@ export default function OptimizedEventCard({
       month: 'short',
       year: 'numeric'
     });
-  };
-
-  const formatPrice = (price: number, currency: string) => {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: currency,
-      minimumFractionDigits: 0
-    }).format(price);
   };
 
   const getAvailabilityStatus = () => {
@@ -123,7 +116,7 @@ export default function OptimizedEventCard({
 
         <footer className="flex items-center justify-between pt-2.5 border-t border-line">
           <p className="text-[13px] font-bold text-ink leading-none tracking-tight">
-            {formatPrice(event.price, event.currency)}
+            {formatCurrency(event.price, event.currency)}
           </p>
           <span className="text-[12px] font-semibold text-ink group-hover:text-brand transition-colors inline-flex items-center gap-0.5">
             Réserver
