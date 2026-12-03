@@ -1,15 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '@phosphor-icons/react';
 import { supabase } from '../../lib/supabase-client';
 import { localTodayYmd, parseLocalDate } from '../../utils/formatters';
 import { eventPublicPath } from '../../utils/eventPath';
-import { FadeUp } from '../common/Motion';
 import { useEvents } from '../../context/EventContext';
 import { Event } from '../../types/event';
 
-const display = '"Plus Jakarta Sans", Inter, sans-serif';
-const MAX = 4;
+const MAX = 8;
 
 type Card = {
   id: string;
@@ -85,7 +83,7 @@ export default function ArtistsHighlight() {
         const event = upcomingById.get(link.event_id);
         const photo = artist?.photo_url?.trim();
         if (!artist?.id || !artist.slug || !photo || !event?.date) continue;
-        const ts = parseLocalDate(event.date).getTime();
+        const ts = parseLocalDate(String(event.date).split('T')[0]).getTime();
         const existing = cards.get(artist.id);
         if (!existing || ts < existing.nextTs) {
           cards.set(artist.id, {
@@ -119,33 +117,37 @@ export default function ArtistsHighlight() {
 
   return (
     <section>
-      <FadeUp className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-5">
-        <div>
-          <p className="eyebrow mb-2">À l’affiche</p>
-          <h2 className="text-ink">Artistes en concert</h2>
+      <div className="mb-5 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="mb-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-ink-mute">
+            <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />
+            Scène
+          </p>
+          <h2 className="font-display text-[20px] font-bold tracking-tight text-ink md:text-[28px]">Artistes à l’affiche</h2>
+          <p className="mt-1 text-[13px] text-ink-mute md:text-[14px]">Les artistes avec une prochaine date, et une photo.</p>
         </div>
         <Link
           to="/artists"
-          className="self-start md:self-end inline-flex items-center gap-1.5 text-[14px] font-semibold text-ink hover:text-brand"
+          className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand hover:text-brand-700 md:text-[14px]"
         >
           Tous les artistes
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight size={15} weight="bold" />
         </Link>
-      </FadeUp>
+      </div>
 
-      <div className="space-y-2.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {loading || eventsLoading
-          ? Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="flex gap-3 animate-pulse bg-paper border border-line rounded-xl2 p-3">
-                <div className="w-20 h-20 bg-line rounded-xl flex-shrink-0" />
+          ? Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex animate-pulse items-center gap-3 rounded-xl2 border border-line bg-paper p-3 shadow-card">
+                <div className="h-16 w-16 shrink-0 rounded-lg bg-line" />
                 <div className="flex-1 space-y-2 py-1">
-                  <div className="h-4 bg-line rounded w-1/3" />
-                  <div className="h-3 bg-line rounded w-1/2" />
+                  <div className="h-4 w-1/3 rounded bg-line" />
+                  <div className="h-3 w-1/2 rounded bg-line" />
                 </div>
               </div>
             ))
           : items.map((a) => {
-              const d = parseLocalDate(a.nextDate);
+              const d = parseLocalDate(String(a.nextDate).split('T')[0]);
               const day = String(d.getDate()).padStart(2, '0');
               const month = d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
               const weekday = d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
@@ -153,34 +155,30 @@ export default function ArtistsHighlight() {
                 <Link
                   key={a.id}
                   to={eventPublicPath({ id: a.eventId, slug: a.eventSlug })}
-                  className="group flex items-center gap-3 bg-paper border border-line rounded-xl2 hover:border-ink hover:shadow-card-hover transition-all duration-200 p-3"
+                  className="group flex items-center gap-3 rounded-xl2 border border-line bg-paper p-3 shadow-card transition-colors hover:border-brand/40 hover:shadow-card-hover"
                 >
-                  <div className="hidden sm:flex flex-col items-center justify-center w-14 flex-shrink-0">
-                    <span className="text-[10px] uppercase tracking-[0.14em] font-bold text-ink-mute">{weekday}</span>
-                    <span className="text-[22px] font-bold text-ink leading-none mt-0.5 tabular-nums" style={{ fontFamily: display }}>
-                      {day}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-[0.14em] font-bold text-accent mt-0.5">{month}</span>
+                  <div className="hidden w-12 shrink-0 flex-col items-center justify-center sm:flex">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-ink-mute">{weekday}</span>
+                    <span className="mt-0.5 font-display text-[22px] font-bold leading-none tabular-nums text-ink">{day}</span>
+                    <span className="mt-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">{month}</span>
                   </div>
-                  <div className="w-16 h-16 sm:w-[4.5rem] sm:h-[4.5rem] rounded-xl overflow-hidden flex-shrink-0 bg-ink">
+                  <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-cream sm:h-[4.5rem] sm:w-[4.5rem]">
                     <img
                       src={a.photo_url}
                       alt={`${a.name}, concert et billets`}
-                      className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-500"
+                      className="h-full w-full object-cover"
                     />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[11px] uppercase tracking-[0.12em] font-semibold text-ink-mute mb-0.5 sm:hidden">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-mute sm:hidden">
                       {weekday} {day} {month}
                     </p>
-                    <h3 className="text-[15px] font-bold text-ink tracking-tight truncate" style={{ fontFamily: display }}>
-                      {a.name}
-                    </h3>
-                    <p className="text-[13px] text-ink-mute truncate">{a.nextTitle}</p>
+                    <h3 className="truncate font-display text-[15px] font-bold tracking-tight text-ink">{a.name}</h3>
+                    <p className="truncate text-[13px] text-ink-mute">{a.nextTitle}</p>
                   </div>
-                  <span className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand text-paper rounded-xl text-[13px] font-semibold group-hover:bg-brand-700 transition-colors flex-shrink-0">
+                  <span className="hidden shrink-0 items-center gap-1 rounded-xl2 bg-brand px-3.5 py-2 text-[13px] font-semibold text-paper sm:inline-flex">
                     Billets
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <ArrowRight size={14} weight="bold" />
                   </span>
                 </Link>
               );
