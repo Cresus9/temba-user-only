@@ -4,6 +4,8 @@ import { Event } from '../types/event';
 import { sortEventsByCountryPriority } from '../utils/eventGeo';
 import { queryCache, TTL } from '../utils/queryCache';
 import toast from 'react-hot-toast';
+import { fetchActivePromos } from '../services/effectivePriceService';
+import { withEffectivePricesOnEvents } from '../utils/effectivePrice';
 
 // Edge Function URL — set VITE_SUPABASE_URL in .env.local
 const SUPABASE_URL    = import.meta.env.VITE_SUPABASE_URL ?? '';
@@ -135,6 +137,10 @@ export function EventProvider({ children }: { children: React.ReactNode }) {
       }
 
       eventsData = await withPublicSlugs(eventsData);
+
+      // Live promos come from the server (never computed here). Empty before the DB
+      // migration or on any error, so listings keep showing the regular price.
+      eventsData = withEffectivePricesOnEvents(eventsData, await fetchActivePromos());
 
       // 4. Store in in-memory cache (browser-level)
       queryCache.set(CACHE_KEY, eventsData, TTL.EVENTS);

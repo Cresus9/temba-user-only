@@ -1,6 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarBlank, Check, Lock, Minus, Plus, WhatsappLogo } from '@phosphor-icons/react';
+import PromoExtras from './PromoExtras';
+import { fetchEffectivePrices } from '../../services/effectivePriceService';
+import { withEffectivePrices, type EffectivePrice } from '../../utils/effectivePrice';
 import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime } from '../../utils/formatters';
@@ -94,7 +97,19 @@ export default function EventTicketPanel({
   const navigate = useNavigate();
   const today = calendarDayInZone(TZ);
   const mode = ticketMode(event, dates, today);
-  const types = event.ticket_types ?? [];
+  const rawTypes = event.ticket_types;
+  // Fresh server prices for this page (presale tiers). Empty before the DB migration.
+  const [livePrices, setLivePrices] = useState<Map<string, EffectivePrice>>(new Map());
+  const typeIds = useMemo(() => (rawTypes ?? []).map((ticket) => ticket.id).join(','), [rawTypes]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!typeIds) return undefined;
+    fetchEffectivePrices(typeIds.split(','), null).then((map) => {
+      if (!cancelled) setLivePrices(map);
+    });
+    return () => { cancelled = true; };
+  }, [typeIds]);
+  const types = useMemo(() => withEffectivePrices(rawTypes ?? [], livePrices), [rawTypes, livePrices]);
   const [qty, setQty] = useState<Record<string, number>>({});
   const [day, setDay] = useState(today);
   const [dateId, setDateId] = useState<string | null>(null);
@@ -337,6 +352,7 @@ export default function EventTicketPanel({
                   <p className="text-[12.5px] text-ink-3">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? 'par date' : 'par commande'}</p>
                   {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
                   <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
+                  {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}
                 </div>
                 <div className="flex h-10 items-center rounded-[12px] border border-line">
                   <button type="button" aria-label="Retirer" onClick={() => change(ticket, -1)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>

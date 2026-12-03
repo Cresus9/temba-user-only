@@ -161,11 +161,12 @@ export default function Checkout() {
     Promise.all([
       supabase.from('ticket_types').select('id, name, price').in('id', ids),
       fetchSeancePrices(singleDate),
-    ]).then(([{ data }, seancePrices]) => {
+      fetchEffectivePrices(ids, null),
+    ]).then(([{ data }, seancePrices, live]) => {
       const rows = (data || []).map((row: { id: string; name: string; price: number }) => ({
         id: row.id,
         name: row.name,
-        price: Number(row.price) || 0,
+        price: priceFor(row.id, Number(row.price) || 0, live),
         qty: Number(state.tickets[row.id] || 0),
       })).filter((row) => row.qty > 0);
       // Cinema: the séance price replaces the ticket type price (same rule as the server).
@@ -459,6 +460,8 @@ function AddonSelectorWrapper({
 
 // ── FoodMenuSelectorWrapper ───────────────────────────────────────────────────
 import { getMenuForEvent } from '../services/foodMenuService';
+import { fetchEffectivePrices } from '../services/effectivePriceService';
+import { priceFor } from '../utils/effectivePrice';
 
 function FoodMenuSelectorWrapper({
   eventId,

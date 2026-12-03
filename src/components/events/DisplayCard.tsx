@@ -5,6 +5,7 @@ import { eventPricePresentation } from '../../utils/labels';
 import { eventBadges, placeLabel, whenLabel, type EventBadge, type ScheduleSpan, spanFor } from '../../utils/eventDisplay';
 import { ATTRACTION_TYPE_LABELS } from '../../services/permanentVenueService';
 import FlyerFrame from './FlyerFrame';
+import PromoExtras from './PromoExtras';
 
 function Badge({ badge }: { badge: EventBadge }) {
   const cls = badge.kind === 'featured'
@@ -56,6 +57,7 @@ export default function DisplayCard({
         </span>
         <span className={`shrink-0 text-right text-[14px] font-semibold ${price.tone === 'free' ? 'text-[#0B7A52]' : ''}`}>
           <span className="block">{price.label.replace(/\s·\svente pas encore ouverte$/i, '')}</span>
+          {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} compact className="justify-end" /> : null}
           {/vente pas encore ouverte/i.test(price.label) ? <span className="mt-0.5 block text-[12px] font-medium text-ink-3">Vente pas encore ouverte</span> : null}
         </span>
       </Link>
@@ -97,6 +99,7 @@ export default function DisplayCard({
       <p className={`mt-1.5 text-[14px] font-semibold ${price.tone === 'free' ? 'text-[#0B7A52]' : 'text-ink'}`}>
         {price.label.replace(/\s·\svente pas encore ouverte$/i, '')}
       </p>
+      {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} className="mt-0.5" /> : null}
       {/vente pas encore ouverte/i.test(price.label) ? (
         <p className="mt-0.5 text-[13px] font-medium text-ink-3">Vente pas encore ouverte</p>
       ) : null}

@@ -21,6 +21,7 @@ import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
 import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
+import { fetchEffectivePrices } from '../../services/effectivePriceService';
 
 const DEFAULT_DIAL_CODE = '+226';
 
@@ -122,13 +123,16 @@ export default function CheckoutForm({
         if (!cancelled) setPricedSelections([]);
         return;
       }
-      const [{ data }, seancePrices] = await Promise.all([
+      const [{ data }, seancePrices, live] = await Promise.all([
         supabase.from('ticket_types').select('id, price').in('id', ids),
         // Cinema: price of the chosen séance when the organizer set one (single-date orders).
         fetchSeancePrices(multiDateOrder ? null : eventDateId),
+        fetchEffectivePrices(ids, null),
       ]);
       if (cancelled) return;
       const map = new Map((data || []).map((t: any) => [t.id, Number(t.price || 0)]));
+      // Server price (presale tier) replaces the regular price; the séance price still wins after.
+      live.forEach((effective, id) => map.set(id, effective.price));
       seancePrices.forEach((price, id) => map.set(id, price));
       setPricedSelections(Object.entries(tickets).map(([id, q]) => ({ ticket_type_id: id, quantity: Number(q), price: map.get(id) || 0 })));
       setPricesReady(true);
@@ -753,6 +757,7 @@ export default function CheckoutForm({
         ...(lineAllocations ? { line_allocations: lineAllocations } : {}),
         ticket_lines: ticketLines,
         amount_major: grandTotal,
+        price_mode: 'effective',
         currency: 'XOF',
         method: 'mobile_money',
         phone: paymentDetails.phone,
