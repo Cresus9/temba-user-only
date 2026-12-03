@@ -121,20 +121,6 @@ export default function HomeRails({
 
   return (
     <>
-      <EventRail
-        title={weekendLabel}
-        subtitle={`${formatCalendarDate(weekend.start, { weekday: 'short', day: 'numeric', month: 'short' })} et ${formatCalendarDate(weekend.end, { weekday: 'short', day: 'numeric', month: 'short' })} · ${weekendEvents.length} événement${weekendEvents.length > 1 ? 's' : ''}`}
-        href="/events?date=weekend"
-        linkLabel="Tout le week-end"
-        count={weekendEvents.length}
-        empty={<p className="text-[15px] text-ink-2">Rien {emptyTime} à {filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}.</p>}
-      >
-        {weekendEvents.map((event, index) => (
-          <DisplayCard key={event.id} event={event} span={spanOf(event)} eager={index < 4} />
-        ))}
-      </EventRail>
-
-
       {weekHasAny && (
         <section className="px-5 pt-10 md:pt-12 min-[1280px]:px-16 min-[1440px]:px-20">
           <div className="mb-4 flex items-end justify-between gap-4">
@@ -174,6 +160,19 @@ export default function HomeRails({
           )}
         </section>
       )}
+
+      <EventRail
+        title={weekendLabel}
+        subtitle={`${formatCalendarDate(weekend.start, { weekday: 'short', day: 'numeric', month: 'short' })} et ${formatCalendarDate(weekend.end, { weekday: 'short', day: 'numeric', month: 'short' })} · ${weekendEvents.length} événement${weekendEvents.length > 1 ? 's' : ''}`}
+        href="/events?date=weekend"
+        linkLabel="Tout le week-end"
+        count={weekendEvents.length}
+        empty={<p className="text-[15px] text-ink-2">Rien {emptyTime} à {filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}.</p>}
+      >
+        {weekendEvents.map((event, index) => (
+          <DisplayCard key={event.id} event={event} span={spanOf(event)} eager={index < 4} />
+        ))}
+      </EventRail>
 
       <EventRail
         title="Concerts à venir"
