@@ -1,3 +1,4 @@
+import { parseQuote, reconcileCharge } from "../_shared/priceReconcile.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { qstashPublish } from "../_shared/upstash.ts";
 import { metaAttribution } from "../_shared/metaCapi.ts";
@@ -30,6 +31,7 @@ interface CreatePawaPayPaymentRequest {
   }>;
   ticket_quantities?: Record<string, number>;  // NEW: For order creation (e.g., { "ticket-type-id": 2 })
   amount_major: number;  // major units for UI
+  price_mode?: 'effective';  // new clients: amount already includes the server price
   /** Wallet credits (F CFA) the signed-in buyer applies; held by the server, never debited by the app. */
   credits_major?: number;
   currency: string;
@@ -377,6 +379,40 @@ Deno.serve(async (req) => {
       );
     }
     heldOrderId = hold.heldHere ? (finalOrderId ?? null) : null;
+
+    // PHASE 2 (NEEDS APPLY): reconcile the amount with the price the database stamped on the
+    // order's tickets (presale included). Without the RPC or stamps this is a no-op.
+    if (finalOrderId) {
+      const { data: rawQuote, error: quoteError } = await supabase.rpc('get_order_price_quote', { p_order_id: finalOrderId });
+      const reconciled = reconcileCharge({
+        clientAmount: Number(payload.amount_major),
+        mode: payload.price_mode === 'effective' ? 'effective' : undefined,
+        quote: quoteError ? null : parseQuote(rawQuote),
+        credits: creditsFromPayload(payload.credits_major),
+      });
+      if (!reconciled.ok) {
+        if (heldOrderId) {
+          await releaseOrderTickets(supabase, heldOrderId);
+          heldOrderId = null;
+        }
+        if (createdHere) await cancelRefusedOrder(supabase, finalOrderId);
+        return new Response(
+          JSON.stringify({
+            success: false,
+            status: "PRICE_CHANGED",
+            code: "PRICE_CHANGED",
+            error: "Le prix des billets a changé. Veuillez actualiser la page.",
+            message: "Le prix des billets a changé. Veuillez actualiser la page.",
+            order_id: finalOrderId,
+          }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      if (reconciled.adjusted) {
+        console.log("PHASE2 price adjusted", { order: finalOrderId, from: payload.amount_major, to: reconciled.charge });
+        payload.amount_major = reconciled.charge;
+      }
+    }
 
     // Wallet credits: held on the server for this order before the operator is contacted.
     const creditsMajor = creditsFromPayload(payload.credits_major);
