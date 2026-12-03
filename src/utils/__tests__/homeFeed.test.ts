@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import type { Event } from '../../types/event';
+import { categoryKind, spanFor } from '../eventDisplay';
+import {
+  isSaleSoon,
+  newestFirst,
+  nextSevenDays,
+  onlyFeaturedEvents,
+  runsOnDay,
+  secondConcertCity,
+} from '../homeFeed';
+
+function event(partial: Partial<Event> & { id: string }): Event {
+  return {
+    title: partial.title ?? partial.id,
+    description: '',
+    date: partial.date ?? '2026-12-11',
+    time: '20:00',
+    location: 'Ouagadougou',
+    image_url: '',
+    price: 5000,
+    currency: 'XOF',
+    capacity: 0,
+    tickets_sold: 0,
+    status: 'PUBLISHED',
+    featured: false,
+    city: 'Ouagadougou',
+    ...partial,
+  } as Event;
+}
+
+describe('categoryKind', () => {
+  it('maps cinema, concerts, festivals and sport from category names', () => {
+    expect(categoryKind('Cinéma')).toBe('cinema');
+    expect(categoryKind('Concerts de Musique')).toBe('concert');
+    expect(categoryKind('Festivals')).toBe('festival');
+    expect(categoryKind('Sports')).toBe('sport');
+    expect(categoryKind('Football')).toBe('sport');
+  });
+});
+
+describe('onlyFeaturedEvents', () => {
+  it('keeps only featured, non-permanent, upcoming events and does not fall back', () => {
+    const featured = event({ id: 'a', featured: true, date: '2026-12-20' });
+    const ordinary = event({ id: 'b', featured: false, date: '2026-12-11', image_url: 'https://example.com/x.jpg' });
+    const permanent = event({ id: 'c', featured: true, is_permanent: true, date: '2026-01-01' });
+    const past = event({ id: 'd', featured: true, date: '2026-11-01' });
+    const spans = new Map([
+      [featured.id, spanFor(featured)],
+      [ordinary.id, spanFor(ordinary)],
+      [permanent.id, spanFor(permanent)],
+      [past.id, spanFor(past)],
+    ]);
+    expect(onlyFeaturedEvents([featured, ordinary, permanent, past], spans, '2026-12-03').map((row) => row.id)).toEqual(['a']);
+  });
+});
+
+describe('isSaleSoon', () => {
+  const now = new Date('2026-12-03T12:00:00');
+
+  it('is true when no ticket type is on sale but a price is announced', () => {
+    const row = event({
+      id: 'soon',
+      ticket_types: [{ id: 't', name: 'Standard', description: '', price: 5000, quantity: 10, available: 10, sales_enabled: false }] as Event['ticket_types'],
+    });
+    expect(isSaleSoon(row, now)).toBe(true);
+  });
+
+  it('reads a date-only sales_start_date without UTC shift', () => {
+    const row = event({ id: 'later', sales_start_date: '2026-12-20' });
+    expect(isSaleSoon(row, now)).toBe(true);
+    expect(isSaleSoon(event({ id: 'opened', sales_start_date: '2026-11-01' }), now)).toBe(false);
+  });
+});
+
+describe('nextSevenDays and runsOnDay', () => {
+  it('starts today and labels the first day Auj.', () => {
+    const days = nextSevenDays('2026-12-03');
+    expect(days).toHaveLength(7);
+    expect(days[0]).toEqual({ key: '2026-12-03', label: 'Auj.', date: 3 });
+    expect(days[1].key).toBe('2026-12-04');
+    expect(days[3].key).toBe('2026-12-06');
+  });
+
+  it('matches an event on a day in its span', () => {
+    const row = event({ id: 'fest', date: '2026-12-04' });
+    const span = { dates: ['2026-12-04', '2026-12-05'], min: '2026-12-04', max: '2026-12-05' };
+    expect(runsOnDay(row, span, '2026-12-05')).toBe(true);
+    expect(runsOnDay(row, span, '2026-12-11')).toBe(false);
+  });
+
+  it('treats days between span endpoints as running, like overlaps()', () => {
+    const row = event({ id: 'fest', date: '2026-12-01' });
+    const span = { dates: ['2026-12-01', '2026-12-10'], min: '2026-12-01', max: '2026-12-10' };
+    expect(runsOnDay(row, span, '2026-12-05')).toBe(true);
+    expect(runsOnDay(row, span, '2026-11-30')).toBe(false);
+  });
+});
+
+describe('newestFirst', () => {
+  it('orders by created_at and drops rows without it', () => {
+    const a = event({ id: 'old', created_at: '2026-11-01T10:00:00Z' });
+    const b = event({ id: 'new', created_at: '2026-12-01T10:00:00Z' });
+    const c = event({ id: 'none' });
+    expect(newestFirst([a, b, c], 8).map((row) => row.id)).toEqual(['new', 'old']);
+  });
+});
+
+describe('secondConcertCity', () => {
+  it('offers Bobo from Ouaga, and Ouaga from any other city', () => {
+    expect(secondConcertCity('Ouagadougou')).toEqual({ key: 'bobo', name: 'Bobo-Dioulasso' });
+    expect(secondConcertCity('Bobo-Dioulasso')).toEqual({ key: 'ouaga', name: 'Ouagadougou' });
+    expect(secondConcertCity('Abidjan')).toEqual({ key: 'ouaga', name: 'Ouagadougou' });
+    expect(secondConcertCity('Toutes les villes')).toBeNull();
+  });
+});
