@@ -88,6 +88,13 @@ describe('nextSevenDays and runsOnDay', () => {
     expect(runsOnDay(row, span, '2026-12-05')).toBe(true);
     expect(runsOnDay(row, span, '2026-12-11')).toBe(false);
   });
+
+  it('treats days between span endpoints as running, like overlaps()', () => {
+    const row = event({ id: 'fest', date: '2026-12-01' });
+    const span = { dates: ['2026-12-01', '2026-12-10'], min: '2026-12-01', max: '2026-12-10' };
+    expect(runsOnDay(row, span, '2026-12-05')).toBe(true);
+    expect(runsOnDay(row, span, '2026-11-30')).toBe(false);
+  });
 });
 
 describe('newestFirst', () => {

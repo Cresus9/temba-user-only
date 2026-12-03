@@ -47,8 +47,10 @@ export function nextSevenDays(today = calendarDayInZone()): { key: string; label
 }
 
 export function runsOnDay(event: Event, span: ScheduleSpan, day: string): boolean {
-  if (span.dates.includes(day)) return true;
-  return ymd(event.date) === day;
+  if (span.dates.includes(day) || ymd(event.date) === day) return true;
+  // Same inclusive window as overlaps(), so a multi-day event listed only by
+  // its endpoints still appears on the days in between.
+  return Boolean(span.min && span.max && day >= span.min && day <= span.max);
 }
 
 export function newestFirst(events: Event[], limit = 8): Event[] {
