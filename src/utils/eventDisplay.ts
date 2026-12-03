@@ -106,7 +106,7 @@ export function eventBadges(event: Event, span: ScheduleSpan, today = calendarDa
     out.push({ kind: 'dates', label: `${span.dates.length} dates` });
   }
   if (event.featured && !isPastSpan(span, today)) out.push({ kind: 'featured', label: 'À la une' });
-  if (SHOW_FREE_FROM_ZERO_PRICE && event.price === 0) out.push({ kind: 'free', label: 'Gratuit' });
+  if (SHOW_FREE_FROM_ZERO_PRICE && event.price === 0) out.push({ kind: 'free', label: 'Invitation' });
   return out.slice(0, 2);
 }
 

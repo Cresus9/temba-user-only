@@ -17,6 +17,7 @@ export default function FeeBreakdown({ currency, subtotal, buyerFees, items = []
         <span>Sous-total</span>
         <span className="tabular-nums text-ink">{formatCheckoutPrice(subtotal, currency)}</span>
       </div>
+      {(buyerFees > 0 || items.length > 0) && (
       <div className="mt-2">
         <p className="text-[12px] font-semibold text-ink mb-1">Frais de service</p>
         {items.length > 0 ? (
@@ -35,6 +36,7 @@ export default function FeeBreakdown({ currency, subtotal, buyerFees, items = []
           </div>
         )}
       </div>
+      )}
       <div className="flex justify-between items-baseline mt-2.5 pt-2 border-t border-line">
         <span className="text-[13px] font-bold text-ink">Total</span>
         <span

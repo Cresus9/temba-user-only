@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase-client';
 
+
 export interface ServiceFeeSelection {
   ticket_type_id: string;
   quantity: number;
@@ -23,8 +24,20 @@ export interface ServiceFeeResult {
   fee_breakdown: ServiceFeeBreakdownItem[];
 }
 
+/** Buyers pay the listed ticket price. Client must not add a platform fee. */
+export const BUYER_FEES_DISABLED = true;
+
+export const ZERO_SERVICE_FEES: ServiceFeeResult = {
+  total_buyer_fees: 0,
+  total_organizer_fees: 0,
+  fee_breakdown: [],
+};
+
 class ServiceFeeService {
   async calculateFees(eventId: string, selections: ServiceFeeSelection[]): Promise<ServiceFeeResult> {
+    if (BUYER_FEES_DISABLED) {
+      return { ...ZERO_SERVICE_FEES };
+    }
     try {
       const { data, error } = await supabase.rpc('calculate_service_fees', {
         p_event_id: eventId,
@@ -107,12 +120,11 @@ class ServiceFeeService {
           fee_breakdown: breakdown
         };
       } catch (fallbackErr) {
-        console.error('Table-based fee fallback failed, using minimal 2% fallback:', fallbackErr);
-        const subtotal = selections.reduce((sum, s) => sum + s.price * s.quantity, 0);
+        console.error('Table-based fee fallback failed; buyer fees stay 0:', fallbackErr);
         return {
-          total_buyer_fees: subtotal * 0.02,
+          total_buyer_fees: 0,
           total_organizer_fees: 0,
-          fee_breakdown: []
+          fee_breakdown: [],
         };
       }
     }

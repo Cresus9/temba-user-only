@@ -5,7 +5,7 @@ import type { Event } from '../../types/event';
 import { useEventSchedule } from '../../hooks/useEventSchedule';
 import { eventPublicPath } from '../../utils/eventPath';
 import { eventPricePresentation } from '../../utils/labels';
-import { calendarDayInZone, formatCalendarDate, formatEventTime } from '../../utils/formatters';
+import { calendarDayInZone, formatCalendarDate, formatCurrency, formatEventTime } from '../../utils/formatters';
 import {
   cityKey,
   cityName,
@@ -323,9 +323,9 @@ function FilterSheet({
           )))}
           {section('Prix', [
             ['', 'Tous les prix'],
-            ['lt5', 'Moins de 5 000 FCFA'],
-            ['mid', '5 000 – 10 000 FCFA'],
-            ['gt10', 'Plus de 10 000 FCFA'],
+            ['lt5', `Moins de ${formatCurrency(5000)}`],
+            ['mid', `${formatCurrency(5000)} – ${formatCurrency(10000)}`],
+            ['gt10', `Plus de ${formatCurrency(10000)}`],
           ].map(([id, label]) => (
             <Chip key={label} on={draft.band === id} onClick={() => onDraft({ ...draft, band: id as Draft['band'] })}>{label}</Chip>
           )))}

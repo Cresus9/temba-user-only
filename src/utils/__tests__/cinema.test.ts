@@ -26,9 +26,9 @@ const row = (id: string, date: string, start: string, prices: Array<[string, num
 
 describe('cinema helpers', () => {
   it('formats prices as F CFA, never « Gratuit »', () => {
-    expect(fcfa(1000)).toBe('1 000 F CFA');
-    expect(fcfa(25000)).toBe('25 000 F CFA');
-    expect(fcfa(0)).toBe('0 F CFA');
+    expect(fcfa(1000)).toBe('1\u202f000\u00a0F\u00a0CFA');
+    expect(fcfa(25000)).toBe('25\u202f000\u00a0F\u00a0CFA');
+    expect(fcfa(0)).toBe('0\u00a0F\u00a0CFA');
   });
 
   it('only matches the Cinema category', () => {

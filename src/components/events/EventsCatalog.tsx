@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import EventCard from '../EventCard';
 import { Event } from '../../types/event';
 import { calendarDayInZone } from '../../utils/formatters';
-import { categoryLabelFr, eventPricePresentation } from '../../utils/labels';
+import { categoryLabelFr, eventPricePresentation, SHOW_FREE_FROM_ZERO_PRICE } from '../../utils/labels';
 
 export interface CatalogFilters {
   search: string;
@@ -121,7 +121,7 @@ export default function EventsCatalog({
     filters.location,
     filters.category && categoryLabelFr(filters.category),
     filters.date && (WHEN.find((w) => w.id === filters.date)?.label || filters.date),
-    freeOnly ? 'Gratuit' : '',
+    SHOW_FREE_FROM_ZERO_PRICE && freeOnly ? 'Entrée libre' : '',
     filters.search ? `“${filters.search}”` : '',
   ].filter(Boolean) as string[];
 
@@ -132,7 +132,9 @@ export default function EventsCatalog({
       {countries.length > 1 && (
         <FilterGroup title="Pays" options={countries.map((c) => ({ id: c.code, label: c.name }))} value={filters.country} onPick={(id) => onChange({ country: filters.country === id ? '' : id })} />
       )}
-      <FilterGroup title="Prix" options={[{ id: 'free', label: 'Gratuit' }, { id: 'paid', label: 'Payant' }]} value={freeOnly ? 'free' : ''} onPick={(id) => setFreeOnly(id === 'free' ? !freeOnly : false)} />
+      {SHOW_FREE_FROM_ZERO_PRICE && (
+      <FilterGroup title="Prix" options={[{ id: 'free', label: 'Entrée libre' }, { id: 'paid', label: 'Payant' }]} value={freeOnly ? 'free' : ''} onPick={(id) => setFreeOnly(id === 'free' ? !freeOnly : false)} />
+      )}
       <button type="button" onClick={() => { setFreeOnly(false); onClear(); }} className="mt-3 text-[14px] font-semibold text-brand">Effacer les filtres</button>
     </div>
   );
@@ -165,7 +167,9 @@ export default function EventsCatalog({
               {item.label}
             </button>
           ))}
-          <button type="button" onClick={() => setFreeOnly((v) => !v)} className={`h-10 shrink-0 rounded-lg border px-3.5 text-[14px] font-medium ${freeOnly ? 'border-ink bg-ink text-white' : 'border-line'}`}>Gratuit</button>
+          {SHOW_FREE_FROM_ZERO_PRICE && (
+          <button type="button" onClick={() => setFreeOnly((v) => !v)} className={`h-10 shrink-0 rounded-lg border px-3.5 text-[14px] font-medium ${freeOnly ? 'border-ink bg-ink text-white' : 'border-line'}`}>Entrée libre</button>
+          )}
           <span className="flex-1" />
           <label className="hidden h-10 shrink-0 items-center gap-2 rounded-lg border border-line px-3 text-[14px] md:inline-flex">
             Trier :

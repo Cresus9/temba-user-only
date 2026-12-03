@@ -138,11 +138,10 @@ export default function BookingForm({
       if (isPaused(ticket)) return total;
       return total + (ticket.price * (selectedTickets[ticket.id] || 0));
     }, 0);
-    const processingFee = subtotal * 0.02; // 2% processing fee
     return {
       subtotal,
-      processingFee,
-      total: subtotal + processingFee
+      processingFee: 0,
+      total: subtotal,
     };
   };
 

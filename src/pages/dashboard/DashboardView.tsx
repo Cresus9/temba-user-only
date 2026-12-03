@@ -302,7 +302,7 @@ export default function DashboardView({
               <p className="py-8 text-[14.5px] text-ink-2">Aucune commande pour le moment.</p>
             ) : orders.map((order) => {
               const status = orderStatus(order.status);
-              const amount = order.total <= 0 ? 'Gratuit' : formatCurrency(order.total, order.currency || 'XOF');
+              const amount = order.total <= 0 ? 'Invitation' : formatCurrency(order.total, order.currency || 'XOF');
               return (
                 <Link key={order.id} to="/profile/bookings" className="flex items-center gap-3 border-b border-line py-3 last:border-0">
                   <PosterTile src={order.image} alt="" className="h-12 w-12 shrink-0 rounded-lg" />
@@ -329,7 +329,7 @@ export default function DashboardView({
             <Link to="/profile/referral" className="block overflow-hidden rounded-[14px] bg-ink p-5 text-white">
               <p className="text-[14px] text-white/70">Crédits Temba</p>
               <p className="mt-1 font-display text-[32px] font-bold">
-                <span className="text-[#F6B84A]">{formatCurrency(credits.balance, credits.currency).replace(' FCFA', '')}</span> FCFA
+                <span className="text-[#F6B84A]">{formatCurrency(credits.balance, credits.currency)}</span>
               </p>
               <p className="mt-1.5 text-[13.5px] leading-snug text-white/75">Gagnés en parrainant. Utilisables lors d’un prochain achat.</p>
               <span className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold">Voir mon code de parrainage</span>

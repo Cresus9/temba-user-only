@@ -2,17 +2,14 @@
  * Pure helpers for the artist page (/artists/:slug). No React, no network.
  * Prices are "5 000 F CFA"; a price of 0 or a sale that is not open is never "Gratuit".
  */
-import { parseLocalDate } from './formatters';
+import { formatCurrency, parseLocalDate } from './formatters';
 import { artistSocialHref } from './artistSeo';
 import { genreTokens } from './artistDisplay';
 import type { CatalogArtist, CatalogShow } from '../services/laCatalog';
 
-const FR_NUMBER = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
-
-/** "5 000 F CFA" with a narrow no-break space in the thousands and no-break spaces before F CFA. */
+/** "5 000 F CFA" — same house format as formatCurrency. */
 export function fcfa(amount: number): string {
-  const digits = FR_NUMBER.format(Math.round(amount)).replace(/[\u00a0\u202f ]/g, '\u202f');
-  return `${digits}\u00a0F\u00a0CFA`;
+  return formatCurrency(amount, 'XOF');
 }
 
 export interface PriceLine {

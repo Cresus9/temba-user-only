@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import Logo from '../components/brand/Logo';
 import PageSEO from '../components/SEO/PageSEO';
+import { formatCurrency } from '../utils/formatters';
 
 const mono = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace';
 const display = '"Plus Jakarta Sans", Inter, sans-serif';
@@ -184,7 +185,7 @@ function PreviewHome() {
               </p>
               <p className="text-[11px] text-ink-mute truncate">Ouaga Mall</p>
               <p className="text-[12px] font-bold text-ink mt-0.5 tabular-nums">
-                8 000 FCFA
+                {formatCurrency(8000)}
               </p>
             </div>
             <button
@@ -272,7 +273,7 @@ function PreviewBooking() {
               </p>
               <p className="text-[11px] text-ink-mute">Billet d'entrée standard</p>
               <p className="text-[15px] font-bold text-brand mt-1 tabular-nums">
-                8 000 FCFA
+                {formatCurrency(8000)}
               </p>
             </div>
             <div className="flex items-center gap-2 bg-paper rounded-lg border border-line px-1 py-0.5">
@@ -291,7 +292,7 @@ function PreviewBooking() {
           <p className="text-[13px] font-bold text-ink-mute">Entrée duo</p>
           <p className="text-[11px] text-ink-mute">2 personnes</p>
           <div className="flex justify-between items-center mt-2">
-            <span className="text-[14px] font-bold tabular-nums">15 000 FCFA</span>
+            <span className="text-[14px] font-bold tabular-nums">{formatCurrency(15000)}</span>
             <div className="flex items-center gap-2 text-ink-mute">
               <span className="w-7 h-7 flex items-center justify-center rounded border border-line">
                 −
@@ -322,7 +323,7 @@ function PreviewBooking() {
             className="text-[16px] font-bold text-ink tabular-nums"
             style={{ fontFamily: display }}
           >
-            8 000 FCFA
+            {formatCurrency(8000)}
           </p>
         </div>
         <button
@@ -447,11 +448,7 @@ function PreviewPayment() {
           </p>
           <div className="flex justify-between text-[12px] text-ink-mute">
             <span>Sous-total</span>
-            <span className="tabular-nums font-semibold text-ink">8 000 FCFA</span>
-          </div>
-          <div className="flex justify-between text-[12px] text-ink-mute mt-1">
-            <span>Frais de service</span>
-            <span className="tabular-nums font-semibold text-ink">0 FCFA</span>
+            <span className="tabular-nums font-semibold text-ink">{formatCurrency(8000)}</span>
           </div>
           <div className="border-t border-line mt-2 pt-2 flex justify-between">
             <span className="text-[13px] font-bold">Total</span>
@@ -459,7 +456,7 @@ function PreviewPayment() {
               className="text-[14px] font-bold text-brand tabular-nums"
               style={{ fontFamily: display }}
             >
-              8 000 FCFA
+              {formatCurrency(8000)}
             </span>
           </div>
         </div>
@@ -471,7 +468,7 @@ function PreviewPayment() {
             Total à payer
           </p>
           <p className="text-[15px] font-bold tabular-nums" style={{ fontFamily: display }}>
-            8 000 FCFA
+            {formatCurrency(8000)}
           </p>
         </div>
         <button
@@ -584,7 +581,7 @@ function PreviewTicket() {
             <span className="text-[10px] font-bold uppercase text-ink-mute">
               Prix
             </span>
-            <span className="text-[14px] font-bold tabular-nums">8 000 FCFA</span>
+            <span className="text-[14px] font-bold tabular-nums">{formatCurrency(8000)}</span>
           </div>
         </div>
       </div>

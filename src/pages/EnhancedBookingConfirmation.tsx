@@ -809,14 +809,6 @@ export default function EnhancedBookingConfirmation() {
     }
   };
 
-  const formatCurrency = (amount: number, currency: string) => {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: currency,
-      minimumFractionDigits: 0
-    }).format(amount);
-  };
-
   const formatDate = (dateString: string) => {
     const [y, m, d] = dateString.split('T')[0].split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString('fr-FR', {

@@ -69,7 +69,7 @@ export default function QuickFilters({
         </Chip>
         {SHOW_FREE_FROM_ZERO_PRICE && (
           <Chip on={value.free} onClick={() => onChange({ ...value, free: !value.free })}>
-            Gratuit
+            Entrée libre
           </Chip>
         )}
       </div>

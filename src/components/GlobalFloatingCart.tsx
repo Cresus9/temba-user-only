@@ -154,7 +154,7 @@ export default function GlobalFloatingCart({ isOpen, onClose }: GlobalFloatingCa
       navigate('/checkout', {
         state: {
           tickets: eventTix,
-          totals: { subtotal, processingFee: subtotal * 0.02, total: subtotal * 1.02 },
+          totals: { subtotal, processingFee: 0, total: subtotal },
           currency: eventData.currency || 'XOF',
           eventId,
         },
