@@ -50,6 +50,8 @@ export interface CreatePaymentRequest {
     currency: string;
   }>;
   amount_major: number;  // major units for UI
+  /** 'effective': the amount already includes the server price (presale). Old functions ignore it. */
+  price_mode?: 'effective';
   currency: string;
   method: 'mobile_money' | 'credit_card';
   phone?: string;

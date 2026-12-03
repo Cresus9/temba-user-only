@@ -8,6 +8,7 @@ import { supabase } from '../../lib/supabase-client';
 import toast from 'react-hot-toast';
 import { formatCheckoutPrice } from '../../utils/formatters';
 import { buyerPayableTotal } from '../../utils/checkoutTotals';
+import { fetchEffectivePrices } from '../../services/effectivePriceService';
 
 /**
  * Normalize a phone input to E.164-ish for Burkina Faso (+226).
@@ -94,8 +95,13 @@ export default function GuestCheckoutForm({
     const loadPrices = async () => {
       const ids = Object.keys(tickets);
       if (ids.length === 0) { setPricedSelections([]); return; }
-      const { data } = await supabase.from('ticket_types').select('id, price').in('id', ids);
+      const [{ data }, live] = await Promise.all([
+        supabase.from('ticket_types').select('id, price').in('id', ids),
+        fetchEffectivePrices(ids, null),
+      ]);
       const map = new Map((data || []).map((t: any) => [t.id, Number(t.price || 0)]));
+      // Server price (presale tier) replaces the regular price; empty map = regular price.
+      live.forEach((effective, id) => map.set(id, effective.price));
       setPricedSelections(Object.entries(tickets).map(([id, q]) => ({ ticket_type_id: id, quantity: Number(q), price: map.get(id) || 0 })));
     };
     loadPrices();
@@ -241,6 +247,7 @@ export default function GuestCheckoutForm({
         ...(lineAllocations ? { line_allocations: lineAllocations } : {}),
         ticket_lines: ticketLines,
         amount_major: grandTotal,
+        price_mode: 'effective',
         currency: 'XOF',
         method: 'mobile_money',
         phone: intlPhone,

@@ -1,4 +1,5 @@
 import { formatCurrency } from './formatters';
+import type { PromoView } from './effectivePrice';
 
 /** Known English category names stored in the database, shown in French. */
 const CATEGORY_FR: Record<string, string> = {
@@ -60,6 +61,8 @@ export function ticketNameFr(name?: string | null): string {
 
 export interface SellableTicket {
   price?: number | null;
+  /** Set by withEffectivePrices() when the server reports a live promo on this type. */
+  promo?: PromoView | null;
   available?: number | null;
   sales_enabled?: boolean | null;
   is_paused?: boolean | null;
@@ -92,7 +95,7 @@ export function eventPricePresentation(event: {
   currency?: string | null;
   is_free?: boolean | null;
   ticket_types?: SellableTicket[] | null;
-}): { tone: PriceTone; label: string } {
+}): { tone: PriceTone; label: string; promo?: PromoView } {
   const currency = event.currency ?? 'XOF';
   // Never say « Gratuit ». is_free is not a database column; treat it like an unpriced listing.
   if (event.is_free === true) {
@@ -108,9 +111,12 @@ export function eventPricePresentation(event: {
     const min = Math.min(...prices);
     const distinct = new Set(prices);
     const amount = formatCurrency(min, currency);
+    // The promo shown is the one on the cheapest open ticket (what "Dès" refers to).
+    const promo = opened.find((ticket) => Number(ticket.price) === min && ticket.promo)?.promo ?? undefined;
     return {
       tone: 'paid',
       label: distinct.size > 1 ? `Dès ${amount}` : amount,
+      ...(promo ? { promo } : {}),
     };
   }
 

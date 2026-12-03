@@ -71,3 +71,19 @@ describe('copy helpers', () => {
     expect(tierLabel('free')).toBe('Invitation');
   });
 });
+
+describe('eventPricePresentation promo', () => {
+  it('carries the promo of the cheapest open ticket', () => {
+    const promo = { original: 5000, percent: 30, badge: '-30\u00a0%', tierLabel: 'Prévente', endsAt: null, endsLabel: null };
+    const out = eventPricePresentation({
+      price: 3500,
+      currency: 'XOF',
+      ticket_types: [{ price: 3500, sales_enabled: true, promo }, { price: 8000, sales_enabled: true }],
+    });
+    expect(out.promo).toEqual(promo);
+    expect(out.label).toMatch(/^Dès /);
+  });
+  it('has no promo by default', () => {
+    expect(eventPricePresentation({ price: 5000, currency: 'XOF', ticket_types: [{ price: 5000, sales_enabled: true }] }).promo).toBeUndefined();
+  });
+});
