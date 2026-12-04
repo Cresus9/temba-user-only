@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BellRinging, CalendarCheck, PaperPlaneTilt, Ticket, X, CheckCircle } from '@phosphor-icons/react';
+import { BellRinging, CalendarCheck, Megaphone, PaperPlaneTilt, Ticket, X, CheckCircle } from '@phosphor-icons/react';
 import { notificationService } from '../../services/notificationService';
 import {
   PUSH_PROMPT_DISMISSED_KEY,
@@ -22,6 +22,7 @@ const BENEFITS = [
   { Icon: Ticket, text: 'La confirmation de vos prochaines commandes' },
   { Icon: CalendarCheck, text: 'Le rappel la veille et le jour J' },
   { Icon: PaperPlaneTilt, text: 'Un billet qu’on vous transfère' },
+  { Icon: Megaphone, text: 'Les actualités d’événements, que vous pouvez désactiver dans vos préférences' },
 ];
 
 /**
@@ -172,7 +173,7 @@ export default function PushOptInPrompt({ signedIn, delayMs = 1500, forcePhase, 
               </button>
             </div>
             <p className="mt-3 text-[11px] leading-snug text-ink-4">
-              Vous pouvez les désactiver à tout moment depuis votre profil.
+              Vous pouvez désactiver les actualités d’événements à tout moment depuis Profil › Notifications.
             </p>
           </div>
         )}
