@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Bell, Mail, AlertCircle, Loader, Settings, BellRing, Calendar, Ticket, TrendingDown, XOctagon, RefreshCw } from 'lucide-react';
+import { Bell, Mail, AlertCircle, Loader, Settings, BellRing, Calendar, Ticket, TrendingDown, XOctagon, RefreshCw, Megaphone } from 'lucide-react';
 import { notificationService, NotificationPreferences } from '../../services/notificationService';
+import { isPromotionsEnabled, withPromotionsEnabled } from '../../utils/promoPreference';
 import { useTranslation } from '../../context/TranslationContext';
 import toast from 'react-hot-toast';
 
@@ -133,6 +134,34 @@ export default function Notifications() {
     } catch (error) {
       console.error('Error updating notification types:', error);
       toast.error(t('notifications.error.update_type', { default: 'Failed to update notification type' }), {
+        icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
+  const handlePromotionsToggle = async () => {
+    if (!preferences) return;
+    try {
+      setSaving(true);
+      const enabled = !isPromotionsEnabled(preferences.types);
+      const updatedPreferences = {
+        ...preferences,
+        types: withPromotionsEnabled(preferences.types, enabled),
+      };
+      await notificationService.updatePreferences(updatedPreferences);
+      setPreferences(updatedPreferences);
+      toast.success(
+        enabled
+          ? 'Les actualités d’événements sont activées.'
+          : 'Les actualités d’événements sont désactivées. Vous ne recevrez plus de notifications promo.',
+        { icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" /> },
+      );
+    } catch (error) {
+      console.error('Error updating promotions preference:', error);
+      toast.error(t('notifications.error.update', { default: 'Failed to update notification preferences' }), {
         icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />,
       });
     } finally {
@@ -354,6 +383,45 @@ export default function Notifications() {
                 onClick={() => handleToggle('push', !preferences.push)}
               />
             )}
+          </div>
+        </div>
+      </section>
+
+
+      {/* Section · Event news / promo opt-out (on by default once push is accepted) */}
+      <section>
+        <div className="flex items-center justify-between mb-3">
+          <h3
+            className="text-[11px] font-bold uppercase tracking-[0.16em] text-ink-mute !mb-0"
+            style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
+          >
+            Actualités
+          </h3>
+        </div>
+        <div className="bg-paper rounded-xl2 border border-line shadow-card overflow-hidden">
+          <div className="flex items-center justify-between gap-3 p-4 hover:bg-cream/40 transition-colors">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              <div
+                className={`grid place-items-center w-10 h-10 rounded-xl flex-shrink-0 transition-colors ${
+                  isPromotionsEnabled(preferences.types)
+                    ? 'bg-brand-50 text-brand ring-1 ring-brand-100'
+                    : 'bg-cream-deep text-ink-mute ring-1 ring-line'
+                }`}
+              >
+                <Megaphone className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[14px] font-bold text-ink leading-tight">Nouveautés d’événements</p>
+                <p className="text-[12px] text-ink-mute mt-0.5">
+                  De temps en temps, les événements à ne pas manquer. Désactivez cette option pour ne plus les recevoir.
+                </p>
+              </div>
+            </div>
+            <Toggle
+              checked={isPromotionsEnabled(preferences.types)}
+              disabled={saving}
+              onClick={handlePromotionsToggle}
+            />
           </div>
         </div>
       </section>
