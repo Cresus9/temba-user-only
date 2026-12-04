@@ -36,3 +36,20 @@ Deno.test("quiet hours math", () => {
   assertEquals(inQuietHours(7, 22, 7), false); assertEquals(inQuietHours(12, 22, 7), false);
   assertEquals(quietHoursEnd(new Date("2026-11-20T03:15:00Z"), "UTC", 7).toISOString(), "2026-11-20T07:00:00.000Z");
 });
+
+// Wave 2
+Deno.test("event change skips daily cap but still waits for quiet hours", () => {
+  const j = { ...base, metadata: { kind: "event_changed" }, push_sent_24h: 9 };
+  assertEquals(decide(j, noon).action, "send");
+  assertEquals(decide(j, night).action, "defer");
+  assertEquals(decide({ ...j, metadata: { kind: "event_cancelled" } }, noon).action, "send");
+});
+Deno.test("guest e-mail (no account) is sent with default prefs; guest push is cancelled", () => {
+  const g = { ...base, user_id: null, delivery_method: "email", email: "buyer@example.com",
+    metadata: { kind: "event_reminder_24h", guest: true } };
+  assertEquals(decide(g, noon).action, "send");
+  assertEquals((decide({ ...g, delivery_method: "push" }, noon) as any).reason, "push_needs_account");
+  assertEquals((decide({ ...g, email: "x@temba.temp" }, noon) as any).reason, "no_real_email");
+  assertEquals((decide({ ...g, email_sent_24h: 3 }, noon) as any).reason, "daily_cap_reached");
+});
+Deno.test("rows without a user_id field keep the old behaviour", () => assertEquals(decide(base, noon).action, "send"));

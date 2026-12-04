@@ -4,12 +4,14 @@
 // Mode lives in public.notification_settings: worker_mode (off | test_only | live), dry_run, cutover_at.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.3";
-import { ctaButton, EMAIL_FROM, escapeHtml, TICKET_EMAIL_LOGO, tembaEmailLayout } from "../_shared/email.ts";
+import { EMAIL_FROM } from "../_shared/email.ts";
 import { backoff, decide, Job, Prefs, realEmail } from "./policy.ts";
 import { absUrl, buildPushPayload } from "./push.ts";
+import { capKey } from "./email_parts.ts";
+import { emailHtml } from "./email_html.ts";
 
 type Row = Job & {
-  queue_id: string; notification_id: string; user_id: string;
+  queue_id: string; notification_id: string; user_id: string; // user_id/notification_id are null for guest e-mails
   title: string | null; message: string | null; action_url: string | null; priority: string | null;
 };
 
@@ -46,26 +48,6 @@ async function sendPush(row: Row): Promise<{ ok: boolean; id?: string; skip?: st
   }
   const keyShape = res.status === 401 || res.status === 403 ? ` [key_kind=${key.startsWith("os_v2_") ? "v2" : "legacy"} len=${key.length}]` : "";
   return { ok: false, error: `onesignal_${res.status}:${errText}${keyShape}`, retryable: res.status >= 500 || res.status === 429 };
-}
-
-function emailHtml(row: Row) {
-  const title = escapeHtml(row.title ?? "Temba");
-  const message = escapeHtml(row.message ?? "");
-  const cta = (row.metadata?.cta_label as string) || "Voir mes billets";
-  return tembaEmailLayout({
-    preheader: row.message ?? undefined,
-    bodyHtml: `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td style="background:#3D3FE2;border-radius:14px;padding:18px 20px;text-align:left;">
-          <img src="${TICKET_EMAIL_LOGO}" height="26" alt="Temba" style="display:block;height:26px;width:auto;border:0;">
-        </td></tr></table>
-      <h1 style="margin:24px 0 10px;font-family:Inter,Helvetica,Arial,sans-serif;font-size:24px;line-height:1.25;letter-spacing:-0.02em;font-weight:700;color:#14172A;">${title}</h1>
-      <p style="margin:0 0 24px;font-family:Inter,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#4A4F63;">${message}</p>
-      ${ctaButton(absUrl(row.action_url), cta)}
-      <p style="margin:20px 0 0;font-family:Inter,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.55;color:#6B7288;">
-        Vous pouvez gérer vos notifications depuis votre profil Temba.
-      </p>`,
-  });
 }
 
 async function sendEmail(row: Row): Promise<{ ok: boolean; id?: string; skip?: string; error?: string; retryable?: boolean }> {
@@ -118,7 +100,7 @@ Deno.serve(async (req) => {
 
   for (const raw of (rows ?? []) as Row[]) {
     const row = { ...raw, metadata: raw.metadata ?? {}, prefs: raw.prefs as Prefs };
-    const ck = `${row.user_id}:${row.delivery_method}`;
+    const ck = capKey(row);
     const extra = sentThisRun.get(ck) ?? 0;
     const channelOff = (row.delivery_method === "push" && !pushEnabled) || (row.delivery_method === "email" && !emailEnabled);
     const d: ReturnType<typeof decide> = channelOff
