@@ -6,18 +6,13 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.3";
 import { ctaButton, EMAIL_FROM, escapeHtml, TICKET_EMAIL_LOGO, tembaEmailLayout } from "../_shared/email.ts";
 import { backoff, decide, Job, Prefs, realEmail } from "./policy.ts";
-
-const SITE = "https://tembas.com";
+import { absUrl, buildPushPayload } from "./push.ts";
 
 type Row = Job & {
   queue_id: string; notification_id: string; user_id: string;
   title: string | null; message: string | null; action_url: string | null; priority: string | null;
 };
 
-function absUrl(path?: string | null) {
-  if (!path) return SITE;
-  return path.startsWith("http") ? path : SITE + (path.startsWith("/") ? path : "/" + path);
-}
 
 function timingSafeEqual(a: string, b: string) {
   if (!a || !b || a.length !== b.length) return false;
@@ -30,16 +25,7 @@ async function sendPush(row: Row): Promise<{ ok: boolean; id?: string; skip?: st
   const appId = Deno.env.get("ONESIGNAL_APP_ID");
   const key = Deno.env.get("ONESIGNAL_REST_API_KEY");
   if (!appId || !key) return { ok: false, error: "onesignal_not_configured", retryable: false };
-  const payload = JSON.stringify({
-    app_id: appId,
-    target_channel: "push",
-    include_aliases: { external_id: [row.user_id] },
-    headings: { fr: row.title ?? "Temba", en: row.title ?? "Temba" },
-    contents: { fr: row.message ?? "", en: row.message ?? "" },
-    url: absUrl(row.action_url),
-    idempotency_key: row.queue_id, // provider-side dedupe (30 days)
-    data: { notification_id: row.notification_id, kind: row.metadata?.kind ?? null },
-  });
+  const payload = JSON.stringify(buildPushPayload(row, appId));
   // Current keys (os_v2_…) use "Key"; legacy REST keys use "Basic". Try the likely one first.
   const schemes = key.startsWith("os_v2_") ? ["Key", "Basic"] : ["Basic", "Key"];
   let res!: Response;

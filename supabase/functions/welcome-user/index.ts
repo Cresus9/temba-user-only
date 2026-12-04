@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { realEmail, sendWelcomeEmailIfReal } from '../_shared/email.ts'
+import { sendWelcomeEmailIfReal } from '../_shared/email.ts'
+import { welcomeDisplayName, welcomeInAppMessage } from './displayName.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -49,8 +50,8 @@ serve(async (req) => {
     }
 
     const userEmail = email
-    const rawName = String(profile?.name || user_metadata?.name || "").trim()
-    const userName = rawName || (realEmail(userEmail) ? String(userEmail).split("@")[0] : "")
+    // Never greet with an email or phone (some sign-up paths store them in profiles.name).
+    const userName = welcomeDisplayName(profile?.name, user_metadata?.name)
 
     await sendWelcomeEmailIfReal(userEmail, userName)
 
@@ -72,7 +73,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('Webhook error:', error)
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: (error as Error).message }),
       { 
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
@@ -90,7 +91,7 @@ async function createWelcomeNotification(supabase: any, userId: string, userName
         user_id: userId,
         type: 'ACCOUNT_UPDATE',
         title: 'Bienvenue sur Temba !',
-        message: `Bonjour ${userName} ! Nous sommes ravis de vous accueillir sur Temba. Commencez à explorer nos événements incroyables !`,
+        message: welcomeInAppMessage(userName),
         priority: 'normal',
         read: 'false',
         action_url: '/events',

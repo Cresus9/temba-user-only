@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import TicketPass from '../components/design/TicketPass';
 import TicketsDesk from '../components/design/TicketsDesk';
 import TransferTicketModal from '../components/tickets/TransferTicketModal';
+import PushOptInPrompt from '../components/notifications/PushOptInPrompt';
 import { shortPlace } from '../utils/eventGeo';
 import { formatCalendarDate, formatEventTime } from '../utils/formatters';
 import toast from 'react-hot-toast';
@@ -920,6 +921,8 @@ export default function EnhancedBookingConfirmation() {
           </div>
         </div>
       )}
+      {/* Post-purchase web push opt-in: signed-in buyers only (guests cannot receive user-targeted pushes). */}
+      <PushOptInPrompt signedIn={Boolean(user)} />
       {transferTicket && (
         <TransferTicketModal
           isOpen
