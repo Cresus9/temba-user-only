@@ -9,6 +9,7 @@ export type Prefs = {
 
 export type Job = {
   delivery_method: string;
+  user_id?: string | null;
   metadata: Record<string, unknown>;
   email: string | null;
   prefs: Prefs;
@@ -25,6 +26,10 @@ export type Decision =
 
 // User-triggered messages (they just paid) skip quiet hours and caps.
 export const TRANSACTIONAL_KINDS = new Set(["order_confirmed"]);
+
+// Service messages about a ticket the person already holds (date/venue change, cancellation): they skip the
+// daily caps (a cap must never hide a change of date) but still wait for the end of quiet hours.
+export const CAP_EXEMPT_KINDS = new Set(["event_changed", "event_cancelled"]);
 
 export function realEmail(email?: string | null): string | undefined {
   const t = (email || "").trim().toLowerCase();
@@ -72,15 +77,20 @@ export function decide(job: Job, now: Date): Decision {
   if (expiresAt && expiresAt.getTime() <= now.getTime()) {
     return { action: "complete", status: "cancelled", reason: "expired" };
   }
+  // Guest rows (no account) are e-mail only; a push without an account cannot be targeted.
+  if (job.delivery_method === "push" && job.user_id === null) {
+    return { action: "complete", status: "cancelled", reason: "push_needs_account" };
+  }
   if (job.delivery_method === "push" && !p.push) return { action: "complete", status: "cancelled", reason: "pref_push_off" };
   if (job.delivery_method === "email") {
     if (!p.email) return { action: "complete", status: "cancelled", reason: "pref_email_off" };
     if (!realEmail(job.email)) return { action: "complete", status: "cancelled", reason: "no_real_email" };
   }
   if (!transactional) {
+    const capExempt = CAP_EXEMPT_KINDS.has(kind);
     const cap = job.delivery_method === "push" ? p.max_push_per_day : p.max_email_per_day;
     const sent = job.delivery_method === "push" ? job.push_sent_24h : job.email_sent_24h;
-    if (sent >= cap) return { action: "complete", status: "cancelled", reason: "daily_cap_reached" };
+    if (!capExempt && sent >= cap) return { action: "complete", status: "cancelled", reason: "daily_cap_reached" };
     const { h } = localTime(now, p.timezone);
     if (inQuietHours(h, p.quiet_hours_start, p.quiet_hours_end)) {
       const until = quietHoursEnd(now, p.timezone, p.quiet_hours_end);
