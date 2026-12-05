@@ -20,6 +20,8 @@ interface StripePaymentFormProps {
   /** Several-date order only. */
   lineAllocations?: LineAllocation[] | null;
   description?: string;
+  /** Called once the order exists, before the card is confirmed. Must not throw. */
+  onOrderCreated?: (orderId: string, guestToken?: string | null) => void | Promise<void>;
   onSuccess: (paymentId: string, orderId: string, paymentToken: string, guestToken?: string | null) => void;
   onError: (error: string) => void;
   fxQuote?: FXQuote;
@@ -41,6 +43,7 @@ export default function StripePaymentForm({
   eventDateId = null,
   lineAllocations = null,
   description,
+  onOrderCreated,
   onSuccess,
   onError,
   fxQuote,
@@ -207,6 +210,14 @@ export default function StripePaymentForm({
           email: realGuestEmail(guestEmail),
           phone: guestPhone?.trim(),
         });
+      }
+
+      if (paymentResponse.orderId && onOrderCreated) {
+        try {
+          await onOrderCreated(paymentResponse.orderId, paymentResponse.guestToken);
+        } catch (hookErr) {
+          console.warn('[STRIPE] onOrderCreated failed (ignored):', hookErr);
+        }
       }
 
       // Step 3: Confirm payment with Stripe
