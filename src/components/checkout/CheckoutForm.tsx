@@ -16,7 +16,7 @@ import { orderDateFields, type LineAllocation } from '../../utils/lineAllocation
 import { stripePaymentService, FXQuote } from '../../services/stripePaymentService';
 import { pawapayService } from '../../services/pawapayService';
 import { formatCheckoutPrice } from '../../utils/formatters';
-import { persistGuestWallet, realGuestEmail, resolveGuestEmail } from '../../services/guestTicketService';
+import { persistGuestWallet, realGuestEmail, resolveGuestEmail, resolveGuestName } from '../../services/guestTicketService';
 import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
 import { LockSimple } from '@phosphor-icons/react';
@@ -394,16 +394,6 @@ export default function CheckoutForm({
 
   const validateForm = (): boolean => {
     if (isGuestCheckout) {
-      if (!formData.name.trim()) {
-        setNameError(true);
-        toast.error('Veuillez entrer votre nom');
-        const el = nameInputRef.current;
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          window.setTimeout(() => el.focus(), 250);
-        }
-        return false;
-      }
       setNameError(false);
       if (paymentMethod === 'card') {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -609,7 +599,7 @@ export default function CheckoutForm({
         if (isGuestCheckout) {
           const result: any = await orderService.createGuestOrder({
             email: formData.email.trim(),
-            name: formData.name.trim(),
+            name: resolveGuestName(formData.name),
             phone: toInternationalPhone(formData.phone, phoneCountryCode),
             eventId,
             ticketQuantities: tickets,
@@ -709,7 +699,7 @@ export default function CheckoutForm({
       if (isGuestCheckout) {
         orderResult = await orderService.createGuestOrder({
           email: '',
-          name: formData.name.trim(),
+          name: resolveGuestName(formData.name),
           phone: toInternationalPhone(formData.phone, phoneCountryCode),
           eventId,
           ticketQuantities: tickets,
@@ -958,7 +948,6 @@ export default function CheckoutForm({
   const usingSavedMethod = Boolean(selectedSavedMethod && !useNewMethod);
   const missingForPay: string[] = [];
   if (paymentMethod === 'mobile_money' && !usingSavedMethod && !awaitingLogin) {
-    if (isGuestCheckout && !formData.name.trim()) missingForPay.push('votre nom');
     if (!isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode))) missingForPay.push('votre numéro');
   }
   const missingHint = missingForPay.length ? `Il manque ${missingForPay.join(' et ')}` : null;
@@ -1301,7 +1290,7 @@ export default function CheckoutForm({
                         htmlFor="guest-checkout-name"
                         className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
                       >
-                        Nom complet
+                        Nom complet <span className="font-medium text-ink-mute">(facultatif)</span>
                       </label>
                       <div className="relative">
                         <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
@@ -1330,7 +1319,6 @@ export default function CheckoutForm({
                           autoComplete="name"
                           autoCapitalize="words"
                           enterKeyHint="next"
-                          required
                           aria-invalid={nameError}
                           aria-describedby={nameError ? 'guest-checkout-name-error' : undefined}
                         />
@@ -1479,7 +1467,7 @@ export default function CheckoutForm({
                         htmlFor="guest-checkout-name"
                         className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
                       >
-                        Nom complet
+                        Nom complet <span className="font-medium text-ink-mute">(facultatif)</span>
                       </label>
                       <div className="relative">
                         <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
@@ -1508,7 +1496,6 @@ export default function CheckoutForm({
                           autoComplete="name"
                           autoCapitalize="words"
                           enterKeyHint="next"
-                          required
                           aria-invalid={nameError}
                           aria-describedby={nameError ? 'guest-checkout-name-error' : undefined}
                         />

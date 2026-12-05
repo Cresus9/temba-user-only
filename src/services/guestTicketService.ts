@@ -21,6 +21,15 @@ export function realGuestEmail(email?: string | null): string | undefined {
   return trimmed;
 }
 
+/** Fallback written to guest_orders.name / p_name when the buyer leaves Nom complet empty. */
+export const GUEST_FALLBACK_NAME = 'Invité';
+
+/** Trimmed name, or « Invité » — never an empty string. */
+export function resolveGuestName(name?: string | null): string {
+  const trimmed = (name || '').trim();
+  return trimmed || GUEST_FALLBACK_NAME;
+}
+
 /** Real email if typed; otherwise a phone-derived address so guest_email constraints pass. */
 export function resolveGuestEmail(email?: string | null, phone?: string | null): string {
   const real = realGuestEmail(email);

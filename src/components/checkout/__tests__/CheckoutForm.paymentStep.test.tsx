@@ -33,11 +33,15 @@ vi.mock('../../../services/pawapayService', () => ({ pawapayService: {} }));
 vi.mock('../../../services/paymentMethodService', () => ({
   paymentMethodService: { getSavedPaymentMethods: async () => [] },
 }));
-vi.mock('../../../services/guestTicketService', () => ({
-  persistGuestWallet: vi.fn(),
-  realGuestEmail: (e: string) => e,
-  resolveGuestEmail: (e: string) => e,
-}));
+vi.mock('../../../services/guestTicketService', async () => {
+  const actual = await vi.importActual<typeof import('../../../services/guestTicketService')>('../../../services/guestTicketService');
+  return {
+    ...actual,
+    persistGuestWallet: vi.fn(),
+    realGuestEmail: (e: string) => e,
+    resolveGuestEmail: (e: string) => e,
+  };
+});
 vi.mock('../../../lib/metaPixel', () => ({
   rememberMetaOrder: vi.fn(),
   trackInitiateCheckout: vi.fn(),
@@ -171,23 +175,41 @@ describe('Checkout payment step — method first, then only that method’s fiel
     expect(cardPhone()!.getAttribute('inputmode')).toBe('tel');
   });
 
-  it('tells the buyer what is missing next to Payer, then clears it', async () => {
+  it('labels Nom complet as optional and only asks for the number next to Payer', async () => {
     renderForm();
     await screen.findByText('Payer avec');
-    expect(screen.getByTestId('missing-hint').textContent).toBe('Il manque votre nom et votre numéro');
+    expect(screen.getAllByText(/Nom complet/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('(facultatif)').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('missing-hint').textContent).toBe('Il manque votre numéro');
     fireEvent.change(nameInput()!, { target: { value: 'Awa Traoré' } });
     expect(screen.getByTestId('missing-hint').textContent).toBe('Il manque votre numéro');
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     expect(screen.queryByTestId('missing-hint')).toBeNull();
   });
 
-  it('Payer with an empty name shows an inline error and sends nothing', async () => {
+  it('Payer with an empty name and a valid number sends Invité, never an empty name', async () => {
+    vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: false, orderId: null } as any);
     renderForm();
     await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     fireEvent.click(document.getElementById('checkout-pay')!);
-    expect(await screen.findByText('Indiquez votre nom pour continuer.')).toBeTruthy();
-    expect(orderService.createGuestOrder).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('Veuillez entrer votre nom');
+    await waitFor(() => expect(orderService.createGuestOrder).toHaveBeenCalled());
+    const payload = vi.mocked(orderService.createGuestOrder).mock.calls[0][0];
+    expect(payload.name).toBe('Invité');
+    expect(payload.name).not.toBe('');
+    expect(screen.queryByText('Indiquez votre nom pour continuer.')).toBeNull();
+    expect(toast.error).not.toHaveBeenCalledWith('Veuillez entrer votre nom');
+  });
+
+  it('Payer with a typed name keeps that name', async () => {
+    vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: false, orderId: null } as any);
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(nameInput()!, { target: { value: '  Awa Traoré  ' } });
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    fireEvent.click(document.getElementById('checkout-pay')!);
+    await waitFor(() => expect(orderService.createGuestOrder).toHaveBeenCalled());
+    expect(vi.mocked(orderService.createGuestOrder).mock.calls[0][0].name).toBe('Awa Traoré');
   });
 
   it('Payer with a name but no number shows an inline number error (same validation as before)', async () => {

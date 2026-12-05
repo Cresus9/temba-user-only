@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase-client';
 import { notificationTriggers } from './notificationTriggers';
-import { getGuestTicketsByToken, resolveGuestEmail } from './guestTicketService';
+import { resolveGuestName, getGuestTicketsByToken, resolveGuestEmail } from './guestTicketService';
 import { orderDateFields, sumAllocations, type LineAllocation } from '../utils/lineAllocations';
 import { resolveEventRef } from '../lib/attribution/eventRef';
 import { attributionCheckoutPayload } from '../utils/referralStorage';
@@ -228,7 +228,7 @@ class OrderService {
   }) {
     try {
       // Input validation
-      if (!input.name?.trim()) throw new Error('Nom requis');
+      const resolvedName = resolveGuestName(input.name);
       if (!input.eventId) throw new Error('ID d\'événement requis');
       if (!input.ticketQuantities || Object.keys(input.ticketQuantities).length === 0) {
         throw new Error('Aucun billet sélectionné');
@@ -258,7 +258,7 @@ class OrderService {
       // ("not in the schema cache") even when null. Stash visit date in jsonb.
       const { data, error } = await supabase.rpc('guest_order_processor', {
         p_email: resolvedEmail,
-        p_name: input.name.trim(),
+        p_name: resolvedName,
         p_phone: input.phone?.trim(),
         p_event_id: input.eventId,
         p_payment_method: input.paymentMethod,
