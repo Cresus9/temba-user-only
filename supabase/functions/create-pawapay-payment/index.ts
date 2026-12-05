@@ -48,6 +48,7 @@ interface CreatePawaPayPaymentRequest {
   description: string;
   fbp?: string;
   fbc?: string;
+  client_user_agent?: string;
   /** Candidate code from ?r= (legacy ?ref=). The database resolves it. */
   attribution_code?: string | null;
   /** Mobile sometimes sends the same ?r= code under this name only. */
@@ -463,6 +464,7 @@ Deno.serve(async (req) => {
         metadata: metaAttribution(req, {
           fbp: payload.fbp,
           fbc: payload.fbc,
+          client_user_agent: payload.client_user_agent,
           phone: payload.phone,
           email: customerEmail,
         }),

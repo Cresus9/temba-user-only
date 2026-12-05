@@ -107,17 +107,13 @@ export default function CheckoutForm({
   });
   const selections = useMemo(() => Object.entries(tickets).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity: Number(quantity), price: 0 })), [tickets]);
 
-  // Fetch prices for selections. The first render is all zeros, so Meta must wait.
+  // Fetch prices for selections. The first render is all zeros, so Meta waits for prices (not fees).
   const [pricedSelections, setPricedSelections] = useState(selections);
   const [pricesReady, setPricesReady] = useState(false);
-  const sawFeeLoad = useRef(false);
-  const [feesSettled, setFeesSettled] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const loadPrices = async () => {
       setPricesReady(false);
-      setFeesSettled(false);
-      sawFeeLoad.current = false;
       const ids = Object.keys(tickets);
       if (ids.length === 0) {
         if (!cancelled) setPricedSelections([]);
@@ -141,7 +137,7 @@ export default function CheckoutForm({
     return () => { cancelled = true; };
   }, [tickets, eventDateId, multiDateOrder]);
 
-  const { fees, loading: feesLoading } = useFeeCalculation(eventId, pricedSelections);
+  const { fees } = useFeeCalculation(eventId, pricedSelections);
   const subtotal = pricedSelections.reduce((s, it) => s + it.price * it.quantity, 0);
   const buyerFees = fees.total_buyer_fees || 0;
   const grandTotal = subtotal + buyerFees + addonTotal;
@@ -158,31 +154,27 @@ export default function CheckoutForm({
       value: grandTotal,
       currency,
       numItems,
+      contentIds: Object.entries(tickets).filter(([, qty]) => Number(qty) > 0).map(([id]) => id),
     });
   };
 
-  useEffect(() => {
-    if (!pricesReady) return;
-    if (feesLoading) {
-      sawFeeLoad.current = true;
-      return;
-    }
-    if (sawFeeLoad.current) setFeesSettled(true);
-  }, [pricesReady, feesLoading]);
-
+  // InitiateCheckout as soon as ticket prices are known. It used to wait for the fee hook to
+  // report a load, which never happened on some events, so Meta never got the event.
+  // Buyers pay no fees, so the ticket subtotal (plus add-ons) is the checkout value.
   const checkoutTracked = useRef(false);
   useEffect(() => {
-    if (checkoutTracked.current || !pricesReady || !feesSettled) return;
+    if (checkoutTracked.current || !pricesReady) return;
     const numItems = Object.values(tickets).reduce((sum, qty) => sum + Number(qty || 0), 0);
     if (!eventId || numItems <= 0) return;
     trackInitiateCheckout({
       eventId,
-      value: grandTotal,
+      value: subtotal + addonTotal,
       currency: currency || 'XOF',
       numItems,
+      contentIds: Object.entries(tickets).filter(([, qty]) => Number(qty) > 0).map(([id]) => id),
     });
     checkoutTracked.current = true;
-  }, [pricesReady, feesSettled, eventId, grandTotal, currency, tickets]);
+  }, [pricesReady, eventId, subtotal, addonTotal, currency, tickets]);
 
   // Format account display for better presentation
   const formatAccountDisplay = (method: SavedPaymentMethod) => {

@@ -13,6 +13,30 @@ type SupabaseLike = {
   from: (table: string) => any;
 };
 
+/** Browser checkouts from any other site (Netlify previews, localhost) never reach Meta. */
+const TRACKED_WEB_HOSTS = ["tembas.com", "www.tembas.com"];
+
+/** Host of the page that started the payment, from Origin or Referer. Empty for the native app. */
+export function requestSourceHost(req: Request): string {
+  for (const header of ["origin", "referer"]) {
+    const raw = (req.headers.get(header) || "").trim();
+    if (!raw || raw === "null") continue;
+    try {
+      return new URL(raw).hostname.toLowerCase();
+    } catch {
+      /* not a URL */
+    }
+  }
+  return "";
+}
+
+export function isTrackedSourceHost(host?: string | null): boolean {
+  const value = (host || "").trim().toLowerCase();
+  // No host = native app or server-to-server call: keep sending as before.
+  if (!value) return true;
+  return TRACKED_WEB_HOSTS.includes(value);
+}
+
 function realEmail(email?: string | null): string | undefined {
   const trimmed = (email || "").trim().toLowerCase();
   if (!trimmed || !trimmed.includes("@") || trimmed.endsWith(PLACEHOLDER_EMAIL)) return undefined;
@@ -43,15 +67,25 @@ export function clientIp(req: Request): string {
 /** Fields saved on payments.metadata at checkout. Hashed only when the webhook sends. */
 export function metaAttribution(
   req: Request,
-  body: { fbp?: string | null; fbc?: string | null; phone?: string | null; email?: string | null },
+  body: {
+    fbp?: string | null;
+    fbc?: string | null;
+    client_user_agent?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  },
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const fbp = cookieValue(body.fbp);
   const fbc = cookieValue(body.fbc);
   const ip = clientIp(req);
-  const ua = (req.headers.get("user-agent") || "").trim();
+  // The browser's own user agent (sent with the payment) wins over the request header.
+  const bodyUa = typeof body.client_user_agent === "string" ? body.client_user_agent.trim() : "";
+  const ua = bodyUa || (req.headers.get("user-agent") || "").trim();
   const email = realEmail(body.email);
   const phone = phoneDigits(body.phone);
+  const sourceHost = requestSourceHost(req);
+  if (sourceHost) out.source_host = sourceHost;
   if (fbp) out.fbp = fbp;
   if (fbc) out.fbc = fbc;
   if (ip) out.client_ip = ip;
@@ -69,6 +103,16 @@ function money(value: number, currency: string): number {
 function currencyCode(currency?: string | null): string {
   const code = (currency || "XOF").trim().toUpperCase();
   return code === "FCFA" || code === "CFA" ? "XOF" : code;
+}
+
+function contentIds(quantities: unknown, eventId: string): string[] {
+  if (quantities && typeof quantities === "object") {
+    const ids = Object.entries(quantities as Record<string, unknown>)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([id]) => id);
+    if (ids.length) return ids;
+  }
+  return eventId ? [eventId] : [];
 }
 
 function itemCount(quantities: unknown): number {
@@ -100,6 +144,7 @@ export async function sendMetaPurchase(supabase: SupabaseLike, paymentId: string
       ? payment.metadata as Record<string, unknown>
       : {};
     if (meta.meta_capi_sent === true) return;
+    if (!isTrackedSourceHost(typeof meta.source_host === "string" ? meta.source_host : null)) return;
     if (payment.created_at) {
       const age = Date.now() - new Date(payment.created_at).getTime();
       if (Number.isFinite(age) && age > 6 * 24 * 60 * 60 * 1000) return;
@@ -165,7 +210,8 @@ export async function sendMetaPurchase(supabase: SupabaseLike, paymentId: string
         custom_data: {
           currency,
           value: money(rawValue, currency),
-          content_ids: eventId ? [eventId] : [],
+          // Same ids as the browser events: ticket type ids (order keys), event id as a fallback.
+          content_ids: contentIds(order.ticket_quantities, eventId),
           content_type: "product",
           num_items: itemCount(order.ticket_quantities),
         },

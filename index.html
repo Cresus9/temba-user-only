@@ -51,6 +51,16 @@
 
     <!-- Meta Pixel (Temba 1646664936924509) -->
     <script>
+      // Production only: previews and deploy previews never load the Pixel.
+      if (location.hostname === 'tembas.com' || location.hostname === 'www.tembas.com') {
+      // Ad click from Facebook/Instagram without an _fbc cookie: create it (first-party, 90 days).
+      try {
+        var fbclid = new URLSearchParams(location.search).get('fbclid');
+        if (fbclid && /^[\w.-]{1,500}$/.test(fbclid) && !/(?:^|; )_fbc=/.test(document.cookie)) {
+          document.cookie = '_fbc=' + encodeURIComponent('fb.1.' + Date.now() + '.' + fbclid) +
+            '; max-age=7776000; path=/; domain=.tembas.com; SameSite=Lax; Secure';
+        }
+      } catch (e) {}
       !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
       n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
       n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
@@ -59,6 +69,7 @@
       fbq('init', '1646664936924509');
       fbq('track', 'PageView');
       window.__tembaFbPath = location.pathname;
+      }
     </script>
 
     <!-- OneSignal Web Push -->
