@@ -24,6 +24,8 @@ import { sanitizeOtp, extractOtp, otpValidationMessage, orangeUssdCode, describe
 import { trackCheckoutEvent } from '../../lib/checkoutAnalytics';
 import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
+import { recordWhatsAppOptIn } from '../../services/whatsappOptInService';
+import WhatsAppOptIn from './WhatsAppOptIn';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 
 const DEFAULT_DIAL_CODE = '+226';
@@ -86,6 +88,8 @@ export default function CheckoutForm({
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [nameError, setNameError] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  // null = the buyer has not touched the WhatsApp box: it follows "a phone number is entered".
+  const [whatsappChoice, setWhatsappChoice] = useState<boolean | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -115,6 +119,8 @@ export default function CheckoutForm({
     billingCountry: '',
     saveMethod: false
   });
+  const waNumber = formData.phone.replace(/\D/g, '').length >= 6 ? toInternationalPhone(formData.phone, phoneCountryCode) : '';
+  const whatsappOptIn = whatsappChoice ?? waNumber !== '';
   const selections = useMemo(() => Object.entries(tickets).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity: Number(quantity), price: 0 })), [tickets]);
 
   // Fetch prices for selections. The first render is all zeros, so Meta waits for prices (not fees).
@@ -283,6 +289,12 @@ export default function CheckoutForm({
 
     fetchFXQuote();
   }, [paymentMethod, grandTotal, currency]);
+
+  // Card: the order exists before the card is confirmed, so the WhatsApp choice is saved first
+  // and finalize-order sees it even when the webhook is fast. Never blocks the payment.
+  const handleStripeOrderCreated = async (orderId: string, guestToken?: string | null) => {
+    await recordWhatsAppOptIn({ orderId, optIn: whatsappOptIn && waNumber !== '', phone: waNumber, guestToken });
+  };
 
   // Handle Stripe payment success
   const handleStripePaymentSuccess = async (
@@ -627,6 +639,12 @@ export default function CheckoutForm({
           });
 
           if (result.orderId) noteMetaOrder(result.orderId);
+          await recordWhatsAppOptIn({
+            orderId: result.orderId,
+            optIn: whatsappOptIn && waNumber !== '',
+            phone: waNumber,
+            guestToken: result.token,
+          });
 
           if (result.orderId && result.token) {
             persistGuestWallet({
@@ -749,6 +767,13 @@ export default function CheckoutForm({
       }
 
       noteMetaOrder(orderResult.orderId);
+      // Saved before the payment starts, so the ticket message is decided when payment completes.
+      await recordWhatsAppOptIn({
+        orderId: orderResult.orderId,
+        optIn: whatsappOptIn && waNumber !== '',
+        phone: waNumber,
+        guestToken,
+      });
 
       // Prepare ticket lines for pawaPay
       const ticketLines = pricedSelections.map(selection => ({
@@ -1419,6 +1444,9 @@ export default function CheckoutForm({
                         ? 'Ce numéro paie et sert à retrouver vos billets.'
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
+                    <div className="mt-3">
+                      <WhatsAppOptIn checked={whatsappOptIn} onChange={setWhatsappChoice} />
+                    </div>
                     {formData.provider !== 'orange' && (
                       <>
                         <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
@@ -1692,6 +1720,13 @@ export default function CheckoutForm({
                           />
                         </div>
                       </div>
+                      {waNumber !== '' && (
+                        <WhatsAppOptIn
+                          checked={whatsappOptIn}
+                          onChange={setWhatsappChoice}
+                          helper="Un seul message avec vos billets en PDF, sur le téléphone ci-dessus. Pas de publicité."
+                        />
+                      )}
                     </>
                   )}
                   {/* FX Quote Loading */}
@@ -1728,6 +1763,7 @@ export default function CheckoutForm({
                         subtotal={subtotal}
                         serviceFees={buyerFees}
                         currency={currency}
+                        onOrderCreated={handleStripeOrderCreated}
                         onSuccess={handleStripePaymentSuccess}
                         onError={handleStripePaymentError}
                         isProcessing={isProcessing}
