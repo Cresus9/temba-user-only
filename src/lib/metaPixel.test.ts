@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ensureFbcCookie, isMetaTrackedHost, metaBrowserMatch, rememberMetaOrder, resetAddToCartMemory, trackAddToCart, trackInitiateCheckout, trackPurchase } from './metaPixel';
+import { ensureFbcCookie, isMetaTrackedHost, metaBrowserMatch, primeAddToCart, rememberMetaOrder, resetAddToCartMemory, trackAddToCart, trackInitiateCheckout, trackPurchase } from './metaPixel';
 import { isMetaInAppBrowser } from '../utils/inAppBrowser';
 import { isTrackedSourceHost, requestSourceHost } from '../../supabase/functions/_shared/metaCapi';
 
@@ -115,6 +115,15 @@ describe('Pixel events', () => {
     expect(ensureFbcCookie()).toBeUndefined();
     setHost('tembas.com', '');
     expect(metaBrowserMatch().client_user_agent).toBeTruthy();
+  });
+
+  it('preselect does not fire AddToCart; a later + tap sends only that tap', () => {
+    primeAddToCart('e1', 'standard', 1);
+    expect(trackAddToCart({ eventId: 'e1', ticketTypeId: 'standard', unitPrice: 1000, quantity: 1, currency: 'XOF' })).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect(trackAddToCart({ eventId: 'e1', ticketTypeId: 'standard', unitPrice: 1000, quantity: 2, currency: 'XOF' })).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][2]).toMatchObject({ value: 1000, currency: 'XOF', content_ids: ['standard'], num_items: 1 });
   });
 
   it('detects Facebook and Instagram in-app browsers', () => {

@@ -194,6 +194,15 @@ export function resetAddToCartMemory() {
   cartHighWater.clear();
 }
 
+/** Record a starting quantity (page preselect) so the first AddToCart is only a later user tap. */
+export function primeAddToCart(eventId: string, ticketTypeId: string, quantity: number) {
+  if (!eventId || !ticketTypeId) return;
+  const next = Math.max(0, Math.round(Number(quantity) || 0));
+  const key = `${eventId}:${ticketTypeId}`;
+  const reported = cartHighWater.get(key) ?? 0;
+  if (next > reported) cartHighWater.set(key, next);
+}
+
 export function trackAddToCart(args: {
   eventId: string;
   ticketTypeId: string;

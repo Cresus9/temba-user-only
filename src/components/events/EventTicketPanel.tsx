@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarBlank, Check, Lock, Minus, Plus, WhatsappLogo } from '@phosphor-icons/react';
 import PromoExtras from './PromoExtras';
@@ -11,6 +11,7 @@ import { addDays } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
+import { primeAddToCart } from '../../lib/metaPixel';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -36,6 +37,22 @@ function configured(ticket: TicketType) {
 
 function onSale(ticket: TicketType) {
   return ticket.sales_enabled === true && paid(ticket) && configured(ticket) && Number(ticket.available) > 0 && ticket.is_paused !== true;
+}
+
+/** Quantity 1 of the first cheapest on-sale tier, or {} when sales are off or nothing can be sold. */
+export function preselectedTicketQty(types: TicketType[], mode: Mode): Record<string, number> {
+  if (mode !== 'open' && mode !== 'date') return {};
+  const open = types.filter((ticket) => {
+    if (!onSale(ticket)) return false;
+    if (ticket.is_active === false || ticket.on_sale === false) return false;
+    const status = (ticket.status || '').toUpperCase();
+    if (status === 'SOLD_OUT' || status === 'PAUSED') return false;
+    return true;
+  });
+  if (!open.length) return {};
+  const min = Math.min(...open.map((ticket) => Number(ticket.price)));
+  const first = open.find((ticket) => Number(ticket.price) === min);
+  return first ? { [first.id]: 1 } : {};
 }
 
 export function ticketMode(event: Event, dates: PanelDate[], today = calendarDayInZone(TZ)): Mode {
@@ -167,7 +184,19 @@ export default function EventTicketPanel({
     const ticket = types.find((row) => row.id === item.ticket_type_id);
     return ticket ? item.quantity * dateFactor > Number(ticket.available) : false;
   });
-  useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency, dateFactor);
+  const ignoreCart = useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency, dateFactor);
+  // One ticket of the cheapest on-sale tier, once. Does not count as an AddToCart (only real +/- taps do).
+  const didPreselect = useRef(false);
+  useEffect(() => {
+    if (didPreselect.current) return;
+    const next = preselectedTicketQty(types, mode);
+    const ticketId = Object.keys(next)[0];
+    if (!ticketId) return;
+    didPreselect.current = true;
+    primeAddToCart(event.id, ticketId, next[ticketId]);
+    ignoreCart(next);
+    setQty((prev) => (Object.values(prev).some((quantity) => quantity > 0) ? prev : { ...prev, ...next }));
+  }, [types, mode, event.id, ignoreCart]);
   const openTiers = types.filter(onSale);
   const minOpen = openTiers.length ? Math.min(...openTiers.map((ticket) => Number(ticket.price))) : 0;
 

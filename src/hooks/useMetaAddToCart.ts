@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { trackAddToCart } from '../lib/metaPixel';
+import { useCallback, useEffect, useRef } from 'react';
+import { primeAddToCart, trackAddToCart } from '../lib/metaPixel';
 
 /**
  * Sends Meta AddToCart when a ticket quantity goes up in a ticket panel.
@@ -18,6 +18,15 @@ export function useMetaAddToCart(
   const linesRef = useRef(lines);
   linesRef.current = lines;
 
+  // Mark quantities that were set by the page (preselect), not by a tap.
+  const ignoreQuantities = useCallback((next: Record<string, number>) => {
+    previous.current = { ...previous.current, ...next };
+    if (!eventId) return;
+    Object.entries(next).forEach(([ticketTypeId, quantity]) => {
+      primeAddToCart(eventId, ticketTypeId, Number(quantity));
+    });
+  }, [eventId]);
+
   useEffect(() => {
     const before = previous.current;
     previous.current = { ...qty };
@@ -35,4 +44,6 @@ export function useMetaAddToCart(
       }
     });
   }, [eventId, qty, currency]);
+
+  return ignoreQuantities;
 }
