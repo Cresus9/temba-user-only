@@ -364,6 +364,7 @@ function ticketBlock(input: TicketEmailInput, ticket: TicketEmailTicket, index: 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" style="border:1px solid #E6E7EE;border-radius:16px;border-collapse:separate;background:#FFFFFF;">
     <tr>
       <td class="stack tkhd" width="172" valign="top" bgcolor="#3D3FE2" background="${TICKET_DOME}" style="width:172px;background-color:#3D3FE2;background-image:url('${TICKET_DOME}');background-repeat:no-repeat;background-position:50% 100%;background-size:172px auto;padding:18px 16px 18px 18px;">
+       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="tkin-hd" style="padding:0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
           <tr><td valign="top" height="30"><img src="${TICKET_EMAIL_LOGO}" width="74" height="17" alt="Temba" style="display:block;width:74px;height:17px;border:0;"></td>
               <td valign="top" align="right">${tag}</td></tr>
@@ -376,8 +377,10 @@ function ticketBlock(input: TicketEmailInput, ticket: TicketEmailTicket, index: 
             </tr></table>
           </td></tr>
         </table>
+       </td></tr></table>
       </td>
-      <td class="stack" valign="top" style="${gold}padding:15px 16px 12px 18px;">
+      <td class="stack tkbody" valign="top" style="${gold}padding:15px 16px 12px 18px;">
+       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="tkin-body" style="padding:0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
           ${holder ? field("Détenteur", escapeHtml(holder)) : ""}
           ${field("Catégorie", `${escapeHtml(ticket.name.trim())}<span style="display:block;margin-top:1px;font:500 12.5px/1.3 'Inter',Helvetica,Arial,sans-serif;color:#5E6178;">${fcfa(ticket.price)}</span>`)}
@@ -389,13 +392,16 @@ function ticketBlock(input: TicketEmailInput, ticket: TicketEmailTicket, index: 
             </tr></table>
           </td></tr>
         </table>
+       </td></tr></table>
       </td>
       <td class="stack qrcell" width="140" valign="middle" align="center" style="width:140px;border-left:2px dashed #E6E7EE;padding:16px 10px 14px;">
+       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="tkin-qr" align="center" style="padding:0;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center"><tr>
           <td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:6px;">
             <img src="${ticket.qrSrc}" width="118" height="118" alt="${escapeHtml(ticket.qrAlt)}" class="qr" style="display:block;width:118px;height:118px;border:0;">
           </td></tr></table>
         <p style="margin:8px 0 0;font:600 11px/1.3 'JetBrains Mono',Menlo,Consolas,monospace;color:#5E6178;text-align:center;">Billet <b style="color:#03061E;">${escapeHtml(ticket.number)}</b></p>
+       </td></tr></table>
       </td>
     </tr>
   </table>
@@ -442,7 +448,13 @@ table{border-collapse:collapse;}
   .px{padding-left:18px!important;padding-right:18px!important;}
   .hero{padding:24px 20px 26px!important;}
   .h1{font-size:25px!important;}
-  .stack{display:block!important;width:100%!important;}
+  .stack{display:block!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;}
+  /* Stacked ticket cells: a width:100% cell plus its own padding is wider than the card (content-box),
+     so the card spilled ~34px past the column. Padding moves to an inner cell on mobile instead. */
+  .tkhd,.tkbody,.qrcell{padding:0!important;}
+  .tkin-hd{padding:18px 16px 18px 18px!important;}
+  .tkin-body{padding:15px 16px 12px 18px!important;}
+  .tkin-qr{padding:16px 10px 14px!important;}
   .qrcell{border-left:0!important;border-top:1px dashed #E4E6F0!important;}
   .tkhd{background-image:url('${TICKET_DOME_MOBILE}')!important;background-size:100% auto!important;}
   .qr{width:210px!important;height:210px!important;}
