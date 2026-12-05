@@ -19,6 +19,7 @@ import { formatCheckoutPrice } from '../../utils/formatters';
 import { persistGuestWallet, realGuestEmail, resolveGuestEmail } from '../../services/guestTicketService';
 import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
+import { LockSimple } from '@phosphor-icons/react';
 import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
@@ -79,6 +80,8 @@ export default function CheckoutForm({
   const [phoneCountryCode, setPhoneCountryCode] = useState(DEFAULT_DIAL_CODE);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [nameError, setNameError] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
   const [isProcessing, setIsProcessing] = useState(false);
   const [savedMethods, setSavedMethods] = useState<SavedPaymentMethod[]>([]);
@@ -381,6 +384,14 @@ export default function CheckoutForm({
     }
   };
 
+  const focusField = (id: string) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => el.focus(), 250);
+    }
+  };
+
   const validateForm = (): boolean => {
     if (isGuestCheckout) {
       if (!formData.name.trim()) {
@@ -399,12 +410,16 @@ export default function CheckoutForm({
         const emailTyped = formData.email.trim();
         if (emailTyped && !emailRegex.test(emailTyped)) {
           toast.error('Veuillez entrer une adresse email valide');
+          setEmailError('Adresse email invalide. Vérifiez-la.');
+          focusField('guest-checkout-email');
           return false;
         }
         const phoneOk = isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode));
         const emailOk = emailRegex.test(emailTyped);
         if (!emailOk && !phoneOk) {
           toast.error('Pour la carte, entrez un e-mail ou un numéro de téléphone');
+          setEmailError('Entrez un e-mail ou un numéro de téléphone.');
+          focusField('guest-checkout-email');
           return false;
         }
       }
@@ -432,12 +447,16 @@ export default function CheckoutForm({
       if (!formData.phone) {
         console.error('❌ [VALIDATE] Missing phone');
         toast.error('Veuillez entrer votre numéro de téléphone');
+        setPhoneError('Entrez votre numéro.');
+        focusField('checkout-mm-phone');
         return false;
       }
       const fullPhone = toInternationalPhone(formData.phone, phoneCountryCode);
       if (!isValidPhone(fullPhone)) {
         console.error('❌ [VALIDATE] Invalid phone format:', fullPhone);
         toast.error('Veuillez entrer un numéro de téléphone valide');
+        setPhoneError('Numéro invalide. Vérifiez-le.');
+        focusField('checkout-mm-phone');
         return false;
       }
       console.log('✅ [VALIDATE] Phone format valid');
@@ -935,21 +954,21 @@ export default function CheckoutForm({
     );
   }
 
+  // What is still missing before « Payer » can work (display only; validateForm stays the source of truth).
+  const usingSavedMethod = Boolean(selectedSavedMethod && !useNewMethod);
+  const missingForPay: string[] = [];
+  if (paymentMethod === 'mobile_money' && !usingSavedMethod && !awaitingLogin) {
+    if (isGuestCheckout && !formData.name.trim()) missingForPay.push('votre nom');
+    if (!isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode))) missingForPay.push('votre numéro');
+  }
+  const missingHint = missingForPay.length ? `Il manque ${missingForPay.join(' et ')}` : null;
+
   // ═══════════════════════════════════════════════════════
   // 💳 PAID ORDER UI - Normal payment flow
   // ═══════════════════════════════════════════════════════
   return (
     <div className="max-w-2xl mx-auto">
-      <div className="bg-paper rounded-xl2 border border-line shadow-card p-5 md:p-6">
-        <div className="mb-5">
-          <p className="eyebrow !mb-1.5">Étape de paiement</p>
-          <h2
-            className="!text-[20px] md:!text-[22px] !leading-[1.15] text-ink font-bold tracking-tight !mb-0"
-            style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
-          >
-            {isGuestCheckout ? 'Qui paie ?' : 'Méthode de paiement'}
-          </h2>
-        </div>
+      <div className="bg-paper rounded-xl2 border border-line shadow-card p-4 md:p-6">
 
         <form
           onSubmit={(e) => {
@@ -960,117 +979,33 @@ export default function CheckoutForm({
           noValidate
         >
           {isGuestCheckout && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-1.5 p-1 bg-cream rounded-xl2 border border-line">
-                <button
-                  type="button"
-                  onClick={() => setIdentityMode('guest')}
-                  className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[13px] font-bold transition-all ${
-                    identityMode === 'guest'
-                      ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                      : 'text-ink-mute hover:text-ink'
-                  }`}
-                >
-                  Sans compte
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIdentityMode('account')}
-                  className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[13px] font-bold transition-all ${
-                    identityMode === 'account'
-                      ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                      : 'text-ink-mute hover:text-ink'
-                  }`}
-                >
-                  J’ai un compte
-                </button>
-              </div>
-
+            <div className="flex items-center justify-between gap-3 text-[13px]">
               {identityMode === 'guest' ? (
-                <div className="space-y-3.5">
-                  <p className="text-[13px] text-ink-mute leading-relaxed">
-                    {paymentMethod === 'card'
-                      ? 'E-mail ou téléphone — au moins un, pour retrouver vos billets.'
-                      : 'Le numéro Orange ou Moov sert à payer et à retrouver vos billets.'}
-                  </p>
-                  <div>
-                    <label
-                      htmlFor="guest-checkout-name"
-                      className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
-                    >
-                      Nom complet
-                    </label>
-                    <div className="relative">
-                      <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
-                      <input
-                        id="guest-checkout-name"
-                        ref={nameInputRef}
-                        type="text"
-                        value={formData.name}
-                        onChange={(e) => {
-                          setNameError(false);
-                          setFormData({ ...formData, name: e.target.value });
-                        }}
-                        className={`w-full h-11 pl-10 pr-3.5 rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none transition-shadow ${
-                          nameError
-                            ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
-                            : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
-                        }`}
-                        placeholder="Nom et prénom"
-                        autoComplete="name"
-                        required
-                        aria-invalid={nameError}
-                        aria-describedby={nameError ? 'guest-checkout-name-error' : undefined}
-                      />
-                    </div>
-                    {nameError && (
-                      <p id="guest-checkout-name-error" className="mt-1.5 text-[12px] font-semibold text-red-600">
-                        Indiquez votre nom pour continuer.
-                      </p>
-                    )}
-                  </div>
-                  {paymentMethod === 'card' && (
-                  <div>
-                    <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                      Adresse email
-                    </label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-mute" />
-                      <input
-                        type="email"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                        className="w-full h-11 pl-10 pr-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                        placeholder="vous@email.com"
-                        autoComplete="email"
-                        required={!formData.phone.replace(/\s/g, '')}
-                      />
-                    </div>
-                  </div>
-                  )}
-                  {paymentMethod === 'card' && (
-                    <div>
-                      <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                        Téléphone
-                        <span className="font-medium text-ink-mute"> · si pas d’e-mail</span>
-                      </label>
-                      <div className="flex">
-                        <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
-                        <input
-                          type="tel"
-                          value={formData.phone}
-                          onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') })}
-                          className="flex-1 min-w-0 h-11 px-3.5 border border-line border-l-0 rounded-r-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand tabular-nums"
-                          placeholder="70 00 00 00"
-                          inputMode="tel"
-                          autoComplete="tel-national"
-                          required={!formData.email.trim()}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <>
+                  <span className="text-ink-mute">Paiement sans compte</span>
+                  <button
+                    type="button"
+                    onClick={() => setIdentityMode('account')}
+                    className="py-1 font-bold text-brand hover:text-brand-700"
+                  >
+                    J’ai un compte
+                  </button>
+                </>
               ) : (
+                <>
+                  <span className="text-ink-mute">Connexion à votre compte</span>
+                  <button
+                    type="button"
+                    onClick={() => setIdentityMode('guest')}
+                    className="py-1 font-bold text-brand hover:text-brand-700"
+                  >
+                    Payer sans compte
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {awaitingLogin && (
                 <div className="space-y-3.5">
                   <p className="text-[13px] text-ink-mute leading-relaxed">
                     Connectez-vous ici. Le panier reste en place.
@@ -1161,8 +1096,6 @@ export default function CheckoutForm({
                     </button>
                   </p>
                 </div>
-              )}
-            </div>
           )}
 
           {!awaitingLogin && (
@@ -1277,16 +1210,14 @@ export default function CheckoutForm({
               )}
 
               {/* Unified Payment Method Selector — 3 tiles like the mobile app */}
-              {isGuestCheckout && (
-                <p className="eyebrow !mb-0">Paiement</p>
-              )}
-              <div className="grid grid-cols-3 gap-3">
+              <p className="text-[13px] font-semibold text-ink">Payer avec</p>
+              <div className="grid grid-cols-3 gap-2 md:gap-3">
 
                 {/* Orange Money */}
                 <button
                   type="button"
                   onClick={() => { setPaymentMethod('mobile_money'); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); }}
-                  className={`relative flex flex-col items-center gap-2 p-3 pt-4 pb-3 border-2 rounded-2xl transition-all ${
+                  className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'orange'
                       ? 'border-brand bg-brand/5'
                       : 'border-line bg-paper hover:border-brand/40'
@@ -1296,7 +1227,7 @@ export default function CheckoutForm({
                     <img src="/orange-money-seeklogo.png" alt="Orange Money" className="w-full h-full object-cover" />
                   </div>
                   <span className="text-[11px] font-bold leading-tight text-center text-ink">Orange Money</span>
-                  <span className="text-[11px] text-ink-3">Code USSD</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">Code USSD</span>
                   {paymentMethod === 'mobile_money' && formData.provider === 'orange' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1308,7 +1239,7 @@ export default function CheckoutForm({
                 <button
                   type="button"
                   onClick={() => { setPaymentMethod('mobile_money'); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); }}
-                  className={`relative flex flex-col items-center gap-2 p-3 pt-4 pb-3 border-2 rounded-2xl transition-all ${
+                  className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'moov'
                       ? 'border-brand bg-brand/5'
                       : 'border-line bg-paper hover:border-brand/40'
@@ -1327,7 +1258,7 @@ export default function CheckoutForm({
                     </div>
                   </div>
                   <span className="text-[11px] font-bold leading-tight text-center text-ink">Moov Money</span>
-                  <span className="text-[11px] text-ink-3">Sur le téléphone</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">Sur le téléphone</span>
                   {paymentMethod === 'mobile_money' && formData.provider === 'moov' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1339,7 +1270,7 @@ export default function CheckoutForm({
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('card')}
-                  className={`relative flex flex-col items-center gap-2 p-3 pt-4 pb-3 border-2 rounded-2xl transition-all ${
+                  className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'card'
                       ? 'border-brand bg-brand-50/60'
                       : 'border-line bg-paper hover:border-brand/40 hover:bg-cream'
@@ -1350,7 +1281,7 @@ export default function CheckoutForm({
                     <img src="/mastercard.svg" alt="Mastercard" className="object-contain" style={{ height: '22px', width: '40px' }} />
                   </div>
                   <span className="text-[11px] font-bold leading-tight text-center text-ink">Carte</span>
-                  <span className="text-[11px] text-ink-3">Visa, Mastercard</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">Visa, Mastercard</span>
                   {paymentMethod === 'card' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1360,57 +1291,130 @@ export default function CheckoutForm({
 
               </div>
 
-              {/* Info message about payment options */}
-              <div className="flex items-start gap-2.5 p-3 bg-cream border border-line rounded-lg">
-                <div className="grid place-items-center w-5 h-5 rounded-full bg-brand text-paper flex-shrink-0 mt-0.5">
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                </div>
-                <p className="text-[12px] text-ink/85 leading-relaxed">
-                  <span className="font-bold text-ink">Paiements sécurisés.</span>{' '}
-                  Mobile Money via pawaPay ou carte bancaire via Stripe.
-                </p>
-              </div>
 
               {/* Payment Details */}
               {paymentMethod === 'mobile_money' ? (
                 <div className="space-y-4">
+                  {isGuestCheckout && (
+                    <div>
+                      <label
+                        htmlFor="guest-checkout-name"
+                        className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
+                      >
+                        Nom complet
+                      </label>
+                      <div className="relative">
+                        <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
+                        <input
+                          id="guest-checkout-name"
+                          name="name"
+                          ref={nameInputRef}
+                          type="text"
+                          value={formData.name}
+                          onChange={(e) => {
+                            setNameError(false);
+                            setFormData({ ...formData, name: e.target.value });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              document.getElementById(paymentMethod === 'card' ? 'guest-checkout-email' : 'checkout-mm-phone')?.focus();
+                            }
+                          }}
+                          className={`w-full h-11 pl-10 pr-3.5 rounded-lg bg-paper text-[16px] md:text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none transition-shadow ${
+                            nameError
+                              ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                              : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
+                          }`}
+                          placeholder="Nom et prénom"
+                          autoComplete="name"
+                          autoCapitalize="words"
+                          enterKeyHint="next"
+                          required
+                          aria-invalid={nameError}
+                          aria-describedby={nameError ? 'guest-checkout-name-error' : undefined}
+                        />
+                      </div>
+                      {nameError && (
+                        <p id="guest-checkout-name-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">
+                          Indiquez votre nom pour continuer.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Phone number */}
                   <div>
-                    <label className="block text-[12px] font-semibold text-ink mb-1.5">
+                    <label htmlFor="checkout-mm-phone" className="block text-[12px] font-semibold text-ink mb-1.5">
                       Numéro {formData.provider === 'moov' ? 'Moov Money' : 'Orange Money'}
                     </label>
                     <div className="flex">
                       <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
                       <input
+                        id="checkout-mm-phone"
+                        name="tel"
                         type="tel"
                         value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') })}
-                        className="flex-1 min-w-0 h-11 px-3.5 border border-line border-l-0 rounded-r-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
+                        onChange={(e) => { setPhoneError(null); setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') }); }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            document.getElementById('checkout-pay')?.click();
+                          }
+                        }}
+                        className={`flex-1 min-w-0 h-11 px-3.5 border border-l-0 rounded-r-lg bg-paper text-[16px] md:text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none transition-shadow tabular-nums ${
+                          phoneError
+                            ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                            : 'border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
+                        }`}
                         placeholder="70 00 00 00"
                         inputMode="tel"
                         autoComplete="tel-national"
+                        enterKeyHint="go"
+                        aria-invalid={Boolean(phoneError)}
+                        aria-describedby={phoneError ? 'checkout-mm-phone-error' : undefined}
                         style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                         required
                       />
                     </div>
+                    {phoneError && (
+                      <p id="checkout-mm-phone-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+                    )}
                     <p className="text-[11px] text-ink-mute/85 mt-1.5 leading-relaxed">
                       {isGuestCheckout
-                        ? 'Ce numéro paie et sert ensuite à retrouver vos billets. Burkina (+226) par défaut — autre pays possible.'
+                        ? 'Ce numéro paie et sert à retrouver vos billets.'
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
                     {formData.provider === 'orange' ? (
-                      <div className="mt-3 rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
-                        <p className="font-semibold text-ink">Comment ça se passe</p>
-                        <p className="mt-1">1. Appuyez sur Payer.</p>
-                        <p>2. Si Orange vous le demande, composez <b className="font-mono">*144*4*6*{Math.round(grandTotal)}#</b>. Un code arrive par SMS.</p>
-                        <p>3. Entrez ce code ici. Vos billets s’affichent dès qu’il est confirmé.</p>
-                      </div>
+                      <>
+                        <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
+                          <summary className="cursor-pointer font-semibold text-brand">Comment ça se passe ?</summary>
+                          <div className="mt-2 rounded-xl border border-line bg-surf p-3 leading-relaxed">
+                            <p>1. Appuyez sur Payer.</p>
+                            <p>2. Si Orange vous le demande, composez <b className="font-mono">*144*4*6*{Math.round(grandTotal)}#</b>. Un code arrive par SMS.</p>
+                            <p>3. Entrez ce code ici. Vos billets s’affichent dès qu’il est confirmé.</p>
+                          </div>
+                        </details>
+                        <div className="mt-3 hidden md:block rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
+                          <p className="font-semibold text-ink">Comment ça se passe</p>
+                          <p className="mt-1">1. Appuyez sur Payer.</p>
+                          <p>2. Si Orange vous le demande, composez <b className="font-mono">*144*4*6*{Math.round(grandTotal)}#</b>. Un code arrive par SMS.</p>
+                          <p>3. Entrez ce code ici. Vos billets s’affichent dès qu’il est confirmé.</p>
+                        </div>
+                      </>
                     ) : (
-                      <div className="mt-3 rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
-                        <p className="font-semibold text-ink">Comment ça se passe</p>
-                        <p className="mt-1">Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.</p>
-                      </div>
+                      <>
+                        <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
+                          <summary className="cursor-pointer font-semibold text-brand">Comment ça se passe ?</summary>
+                          <div className="mt-2 rounded-xl border border-line bg-surf p-3 leading-relaxed">
+                            <p>Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.</p>
+                          </div>
+                        </details>
+                        <div className="mt-3 hidden md:block rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
+                          <p className="font-semibold text-ink">Comment ça se passe</p>
+                          <p className="mt-1">Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.</p>
+                        </div>
+                      </>
                     )}
                   </div>
 
@@ -1469,6 +1473,115 @@ export default function CheckoutForm({
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {isGuestCheckout && (
+                    <div>
+                      <label
+                        htmlFor="guest-checkout-name"
+                        className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
+                      >
+                        Nom complet
+                      </label>
+                      <div className="relative">
+                        <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
+                        <input
+                          id="guest-checkout-name"
+                          name="name"
+                          ref={nameInputRef}
+                          type="text"
+                          value={formData.name}
+                          onChange={(e) => {
+                            setNameError(false);
+                            setFormData({ ...formData, name: e.target.value });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              document.getElementById(paymentMethod === 'card' ? 'guest-checkout-email' : 'checkout-mm-phone')?.focus();
+                            }
+                          }}
+                          className={`w-full h-11 pl-10 pr-3.5 rounded-lg bg-paper text-[16px] md:text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none transition-shadow ${
+                            nameError
+                              ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                              : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
+                          }`}
+                          placeholder="Nom et prénom"
+                          autoComplete="name"
+                          autoCapitalize="words"
+                          enterKeyHint="next"
+                          required
+                          aria-invalid={nameError}
+                          aria-describedby={nameError ? 'guest-checkout-name-error' : undefined}
+                        />
+                      </div>
+                      {nameError && (
+                        <p id="guest-checkout-name-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">
+                          Indiquez votre nom pour continuer.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {isGuestCheckout && (
+                    <>
+                      <div>
+                        <label htmlFor="guest-checkout-email" className="block text-[12px] font-semibold text-ink mb-1.5">
+                          Adresse email
+                        </label>
+                        <div className="relative">
+                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-mute" />
+                          <input
+                            id="guest-checkout-email"
+                            name="email"
+                            type="email"
+                            value={formData.email}
+                            onChange={(e) => { setEmailError(null); setFormData({ ...formData, email: e.target.value }); }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                document.getElementById('guest-checkout-phone')?.focus();
+                              }
+                            }}
+                            className={`w-full h-11 pl-10 pr-3.5 rounded-lg bg-paper text-[16px] md:text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none transition-shadow ${
+                              emailError
+                                ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                                : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
+                            }`}
+                            placeholder="vous@email.com"
+                            autoComplete="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            enterKeyHint="next"
+                            aria-invalid={Boolean(emailError)}
+                            required={!formData.phone.replace(/\s/g, '')}
+                          />
+                        </div>
+                        {emailError && (
+                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{emailError}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label htmlFor="guest-checkout-phone" className="block text-[12px] font-semibold text-ink mb-1.5">
+                          Téléphone
+                          <span className="font-medium text-ink-mute"> · si pas d’e-mail</span>
+                        </label>
+                        <div className="flex">
+                          <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
+                          <input
+                            id="guest-checkout-phone"
+                            name="tel"
+                            type="tel"
+                            value={formData.phone}
+                            onChange={(e) => { setEmailError(null); setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') }); }}
+                            className="flex-1 min-w-0 h-11 px-3.5 border border-line border-l-0 rounded-r-lg bg-paper text-[16px] md:text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand tabular-nums"
+                            placeholder="70 00 00 00"
+                            inputMode="tel"
+                            autoComplete="tel-national"
+                            enterKeyHint="done"
+                            required={!formData.email.trim()}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
                   {/* FX Quote Loading */}
                   {loadingFxQuote && (
                     <div className="flex items-center gap-2.5 p-3 bg-cream border border-line rounded-lg">
@@ -1647,6 +1760,12 @@ export default function CheckoutForm({
                 </div>
               )}
 
+              {/* One-line reassurance */}
+              <p className="flex items-center gap-1.5 text-[12px] text-ink-3">
+                <LockSimple size={14} weight="bold" className="shrink-0 text-ink-3" aria-hidden />
+                <span>Paiement sécurisé · aucun débit sans votre validation.</span>
+              </p>
+
               {/* Save Payment Method Option - Only show for mobile money */}
               {user && paymentMethod === 'mobile_money' && (
                 <label htmlFor="saveMethod" className="flex items-start gap-2.5 cursor-pointer group">
@@ -1667,7 +1786,7 @@ export default function CheckoutForm({
 
           {/* Total breakdown - only show for mobile money payments */}
           {paymentMethod === 'mobile_money' && (
-            <div className="border-t border-line pt-4 space-y-1.5">
+            <div className={`border-t border-line pt-4 space-y-1.5 ${buyerFees > 0 || addonTotal > 0 ? '' : 'hidden md:block'}`}>
               <div className="flex justify-between text-[13px] text-ink-mute">
                 <span>Sous-total</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(subtotal, currency)}</span>
@@ -1699,6 +1818,9 @@ export default function CheckoutForm({
           {/* Submit button only for mobile money payments */}
           {paymentMethod === 'mobile_money' && (
             <>
+            {missingHint && (
+              <p className="hidden text-center text-[12px] text-ink-3 md:block" data-testid="missing-hint-desktop">{missingHint}</p>
+            )}
             <button
               type="button"
               id="checkout-pay"
@@ -1750,7 +1872,11 @@ export default function CheckoutForm({
             </button>
             <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-line bg-white px-4 py-3 md:hidden">
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] text-ink-3">Total</p>
+                {missingHint ? (
+                  <p className="text-[12px] font-medium text-ink-3" data-testid="missing-hint">{missingHint}</p>
+                ) : (
+                  <p className="text-[12px] text-ink-3">Total</p>
+                )}
                 <p className="text-[16px] font-bold tabular-nums">{formatCheckoutPrice(grandTotal, currency)}</p>
               </div>
               <button

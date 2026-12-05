@@ -326,8 +326,8 @@ export default function Checkout() {
       <CheckoutChrome current={2} backTo={state?.eventId ? eventPublicPath({ id: state.eventId, slug: state.eventSlug }) : '/events'} />
 
       <section className="bg-[#F4F5FA]">
-        <div className="mx-auto grid max-w-[1200px] grid-cols-[minmax(0,1fr)] gap-10 px-5 py-8 md:px-10 lg:grid-cols-[minmax(0,1fr)_400px] lg:py-10">
-          <div className="min-w-0 space-y-6">
+        <div className="mx-auto grid max-w-[1200px] grid-cols-[minmax(0,1fr)] gap-10 px-4 py-4 md:px-10 md:py-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:py-10">
+          <div className="min-w-0 space-y-3 md:space-y-6">
           {/* Cinema: the chosen séance stays visible on mobile (the recap below is collapsed). */}
           {!allocations && seance ? (
             <div
@@ -343,19 +343,18 @@ export default function Checkout() {
               </div>
             </div>
           ) : null}
-          <details className="rounded-2xl border border-line bg-white p-4 lg:hidden">
+          <details className="rounded-2xl border border-line bg-white p-3.5 md:p-4 lg:hidden">
             <summary className="cursor-pointer font-semibold">Votre commande · {formatCheckoutPrice(asideTotal, state.currency)}</summary>
             <div className="mt-3">{summary}</div>
           </details>
           <Link
             to={state?.eventId ? eventPublicPath({ id: state.eventId, slug: state.eventSlug }) : '/events'}
-            className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-3 hover:text-ink"
+            className="hidden md:inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-3 hover:text-ink"
           >
             <ArrowLeft className="h-4 w-4" />
             Retour aux billets
           </Link>
-          <h1 className="font-display text-[32px] font-bold tracking-tight">Paiement</h1>
-          <p className="text-[14px] text-ink-3">Orange Money, Moov Money ou carte. Le code USSD Orange s'affiche ici dès que l'opérateur le demande — aucun débit sans votre validation.</p>
+          <h1 className="hidden font-display text-[32px] font-bold tracking-tight md:block">Paiement</h1>
 
           {/* ── Extras section ──
                For permanent attractions: selectors were already shown in the
