@@ -19,6 +19,7 @@ import {
 import { notifyWhatsAppAdapter } from "../_shared/whatsappAdapter.ts";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { sendTicketEmailForPayment } from "../_shared/ticketEmail.ts";
+import { runWhatsAppTickets } from "../_shared/whatsappTickets.ts";
 import { stampTicketVisitDates } from "../_shared/ticketLines.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -74,14 +75,16 @@ Deno.serve(async (req) => {
     }
 
     // Email-only mode (backup payment paths): send the ticket email if not sent yet.
-    // No RPC, no WhatsApp, no Meta. sendTicketEmailForPayment is idempotent and
-    // returns early unless the order is COMPLETED with tickets.
+    // No RPC, no legacy WhatsApp adapter, no Meta. sendTicketEmailForPayment is
+    // idempotent and returns early unless the order is COMPLETED with tickets.
+    // The WhatsApp ticket send is also idempotent (one row per order).
     if ((body as any)?.email_only === true) {
       try {
         await sendTicketEmailForPayment(supabase, payment_id);
       } catch (emailErr) {
         console.error("[finalize-order] ticket email (email_only):", emailErr);
       }
+      await runWhatsAppTickets(supabase, payment_id); // never throws; no-op unless configured + opted in
       return json({ ok: true, note: "email only" });
     }
 
@@ -129,6 +132,7 @@ Deno.serve(async (req) => {
         } catch (emailErr) {
           console.error("[finalize-order] ticket email:", emailErr);
         }
+        await runWhatsAppTickets(supabase, payment_id);
         return json({ ok: true, note: "already finalized" });
       }
     }
@@ -170,6 +174,7 @@ Deno.serve(async (req) => {
     } catch (emailErr) {
       console.error("[finalize-order] ticket email:", emailErr);
     }
+    await runWhatsAppTickets(supabase, payment_id);
     console.log("[finalize-order] finalized:", payment_id);
     return json({ ok: true, payment_id });
 

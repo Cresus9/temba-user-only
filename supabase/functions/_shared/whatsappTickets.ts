@@ -1,0 +1,164 @@
+// deno-lint-ignore-file no-explicit-any
+/**
+ * Send the buyer's tickets on WhatsApp after the order is COMPLETED.
+ *
+ * Contract (finalize-order depends on it):
+ *  - NEVER throws and never blocks the order or the ticket email.
+ *  - Silent no-op unless WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TEMPLATE_NAME are set.
+ *    With no env vars it does not even query the database.
+ *  - Sends only when orders.whatsapp_opt_in is true (set by the checkout via set_order_whatsapp_opt_in).
+ *    If the migration is not applied yet (missing column or table) it is also a no-op.
+ *  - At most one message per order: a whatsapp_messages row (unique order_id) is claimed first.
+ *    A failure is recorded on that row and is NOT retried automatically.
+ */
+import {
+  readWhatsAppConfig,
+  sendTicketTemplate,
+  uploadPdfMedia,
+  type FetchLike,
+  type WhatsAppConfig,
+} from "./whatsappCloud.ts";
+import { maskE164, normalizeE164, toWaId } from "./whatsappPhone.ts";
+import type { TicketPackage } from "./whatsappTicketData.ts";
+
+export type WhatsAppOutcome =
+  | { status: "skipped"; reason: string }
+  | { status: "sent"; waMessageId: string }
+  | { status: "failed"; error: string };
+
+export type WhatsAppDeps = {
+  config?: WhatsAppConfig | null;
+  fetchFn?: FetchLike;
+  loadPackage?: (
+    supabase: any,
+    order: any,
+    names: { guestName?: string | null; profileName?: string | null },
+  ) => Promise<TicketPackage | null>;
+};
+
+const skip = (reason: string): WhatsAppOutcome => ({ status: "skipped", reason });
+
+function shortError(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  return text.replace(/\s+/g, " ").slice(0, 500);
+}
+
+async function defaultLoadPackage(supabase: any, order: any, names: any) {
+  // Imported lazily: the PDF stack is only loaded when a message is really going out.
+  const { loadTicketPackage } = await import("./whatsappTicketData.ts");
+  return loadTicketPackage(supabase, order, names);
+}
+
+export async function sendWhatsAppTicketsForPayment(
+  supabase: any,
+  paymentId: string,
+  deps: WhatsAppDeps = {},
+): Promise<WhatsAppOutcome> {
+  let claimedOrderId: string | null = null;
+  try {
+    const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
+    if (!config) return skip("not_configured");
+
+    const { data: payment, error: payErr } = await supabase
+      .from("payments")
+      .select("id, order_id, metadata")
+      .eq("id", paymentId)
+      .maybeSingle();
+    if (payErr || !payment?.order_id) return skip("payment_unreadable");
+
+    // Selecting the new columns fails until the migration is applied: that is the "off" state.
+    const { data: order, error: orderErr } = await supabase
+      .from("orders")
+      .select("id, user_id, event_id, event_date_id, status, whatsapp_opt_in, whatsapp_phone")
+      .eq("id", payment.order_id)
+      .maybeSingle();
+    if (orderErr) return skip("migration_not_applied");
+    if (!order?.id || order.status !== "COMPLETED") return skip("order_not_completed");
+    if (order.whatsapp_opt_in !== true) return skip("no_opt_in");
+
+    const { data: guest } = await supabase
+      .from("guest_orders")
+      .select("name, phone")
+      .eq("order_id", order.id)
+      .maybeSingle();
+    let profile: { name?: string | null; phone?: string | null } | null = null;
+    if (order.user_id) {
+      const { data } = await supabase.from("profiles").select("name, phone").eq("user_id", order.user_id).maybeSingle();
+      profile = data;
+    }
+    const meta = payment.metadata && typeof payment.metadata === "object" ? payment.metadata : {};
+    // The number the buyer chose first, then the ones we already hold for the order.
+    const phone =
+      normalizeE164(order.whatsapp_phone) ||
+      normalizeE164(guest?.phone) ||
+      normalizeE164(profile?.phone) ||
+      normalizeE164((meta as any).phone);
+    if (!phone) return skip("no_valid_phone");
+
+    // Claim: the unique order_id makes a retry or a parallel call a no-op.
+    const { error: claimErr } = await supabase
+      .from("whatsapp_messages")
+      .insert({ order_id: order.id, payment_id: payment.id, phone, status: "queued", template_name: config.templateName });
+    if (claimErr) return skip(claimErr.code === "23505" ? "already_handled" : "log_table_unavailable");
+    claimedOrderId = order.id;
+
+    const load = deps.loadPackage ?? defaultLoadPackage;
+    const pkg = await load(supabase, order, { guestName: guest?.name, profileName: profile?.name });
+    if (!pkg) throw new Error("no tickets to send");
+
+    const mediaId = await uploadPdfMedia(config, pkg.pdf, pkg.filename, deps.fetchFn);
+    const waMessageId = await sendTicketTemplate(
+      config,
+      {
+        to: toWaId(phone),
+        mediaId,
+        filename: pkg.filename,
+        buyerName: pkg.buyerName,
+        eventTitle: pkg.eventTitle,
+        dateText: pkg.dateText,
+        orderRef: pkg.orderRef,
+        ticketsPath: pkg.ticketsPath,
+      },
+      deps.fetchFn,
+    );
+    const now = new Date().toISOString();
+    await supabase
+      .from("whatsapp_messages")
+      .update({ wa_message_id: waMessageId, status: "accepted", sent_at: now, updated_at: now, error: null })
+      .eq("order_id", order.id);
+    console.log("[whatsapp-tickets] accepted", order.id, maskE164(phone));
+    return { status: "sent", waMessageId };
+  } catch (err) {
+    const message = shortError(err);
+    console.error("[whatsapp-tickets] failed, order and email kept:", message);
+    if (claimedOrderId) {
+      try {
+        const now = new Date().toISOString();
+        await supabase
+          .from("whatsapp_messages")
+          .update({ status: "failed", error: message, failed_at: now, updated_at: now })
+          .eq("order_id", claimedOrderId);
+      } catch (_) { /* logging must not throw either */ }
+    }
+    return { status: "failed", error: message };
+  }
+}
+
+/**
+ * Run the send without holding the finalize response when the runtime allows it
+ * (EdgeRuntime.waitUntil); otherwise await it. Either way it cannot throw.
+ */
+export async function runWhatsAppTickets(supabase: any, paymentId: string, deps: WhatsAppDeps = {}): Promise<void> {
+  try {
+    if (!(deps.config === undefined ? readWhatsAppConfig() : deps.config)) return;
+    const job = sendWhatsAppTicketsForPayment(supabase, paymentId, deps).then(() => undefined);
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime && typeof runtime.waitUntil === "function") {
+      runtime.waitUntil(job);
+      return;
+    }
+    await job;
+  } catch (err) {
+    console.error("[whatsapp-tickets] runner:", shortError(err));
+  }
+}

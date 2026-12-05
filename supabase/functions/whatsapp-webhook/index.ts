@@ -1,0 +1,71 @@
+// deno-lint-ignore-file no-explicit-any
+/**
+ * whatsapp-webhook (verify_jwt = false: called by Meta)
+ *
+ * GET  : Meta's subscription handshake. Echoes hub.challenge when hub.verify_token matches
+ *        WHATSAPP_WEBHOOK_VERIFY_TOKEN.
+ * POST : delivery statuses (sent / delivered / read / failed) for the ticket messages. The body must
+ *        carry a valid X-Hub-Signature-256 (HMAC with WHATSAPP_APP_SECRET), otherwise 401.
+ *        Updates public.whatsapp_messages by wa_message_id and never moves a status backwards.
+ *
+ * Secrets: WHATSAPP_WEBHOOK_VERIFY_TOKEN, WHATSAPP_APP_SECRET (+ the usual SUPABASE_URL and
+ * SUPABASE_SERVICE_ROLE_KEY). It only touches whatsapp_messages and sends nothing.
+ */
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.3";
+import { nextStatus } from "../_shared/whatsappCloud.ts";
+import { checkVerifyHandshake, parseStatusUpdates, verifyMetaSignature } from "../_shared/whatsappWebhook.ts";
+
+const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
+
+Deno.serve(async (req) => {
+  try {
+    if (req.method === "GET") {
+      const challenge = checkVerifyHandshake(new URL(req.url), Deno.env.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") || "");
+      return challenge === null ? text("forbidden", 403) : text(challenge);
+    }
+    if (req.method !== "POST") return text("method not allowed", 405);
+
+    const raw = await req.text();
+    const ok = await verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), Deno.env.get("WHATSAPP_APP_SECRET") || "");
+    if (!ok) return text("invalid signature", 401);
+
+    let payload: any;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      return text("ok"); // signed but not JSON: nothing to do, do not make Meta retry
+    }
+    const updates = parseStatusUpdates(payload);
+    if (!updates.length) return text("ok");
+
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { persistSession: false },
+    });
+    for (const u of updates) {
+      const { data: row } = await supabase
+        .from("whatsapp_messages")
+        .select("id, status")
+        .eq("wa_message_id", u.waMessageId)
+        .maybeSingle();
+      if (!row) continue; // not one of ours (or not logged yet)
+      const next = nextStatus(row.status, u.status);
+      if (!next) continue;
+      const at = u.at || new Date().toISOString();
+      const patch: Record<string, unknown> = { status: next, updated_at: new Date().toISOString() };
+      if (next === "sent") patch.sent_at = at;
+      if (next === "delivered") patch.delivered_at = at;
+      if (next === "read") patch.read_at = at;
+      if (next === "failed") {
+        patch.failed_at = at;
+        patch.error = u.error || "failed (no detail from Meta)";
+      }
+      const { error } = await supabase.from("whatsapp_messages").update(patch).eq("id", row.id);
+      if (error) console.error("[whatsapp-webhook] update failed:", error.message);
+    }
+    return text("ok");
+  } catch (err) {
+    console.error("[whatsapp-webhook] error:", err instanceof Error ? err.message : err);
+    return text("error", 500);
+  }
+});
