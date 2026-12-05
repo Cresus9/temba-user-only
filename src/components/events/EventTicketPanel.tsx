@@ -167,7 +167,7 @@ export default function EventTicketPanel({
     const ticket = types.find((row) => row.id === item.ticket_type_id);
     return ticket ? item.quantity * dateFactor > Number(ticket.available) : false;
   });
-  useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency);
+  useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency, dateFactor);
   const openTiers = types.filter(onSale);
   const minOpen = openTiers.length ? Math.min(...openTiers.map((ticket) => Number(ticket.price))) : 0;
 
@@ -241,7 +241,7 @@ export default function EventTicketPanel({
   const cartLine = `${count} billet${count > 1 ? 's' : ''} × ${nDates} dates = ${orderCount} billets`;
 
   const PanelCard = () => (
-    <div className="rounded-[20px] border border-line bg-white p-5 text-ink shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]">
+    <div className="rounded-[20px] border border-line bg-white p-5 max-md:p-4 text-ink shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]">
       <div className="flex items-start justify-between gap-3">
         <p className="font-display text-[20px] font-bold tracking-[-0.02em]">
           {mode === 'date' ? 'Réserver une visite' : mode === 'soon' ? 'Vente pas encore ouverte' : mode === 'none' ? 'Prix bientôt disponible' : mode === 'sold' ? 'Complet' : mode === 'ended' ? 'Événement terminé' : 'Billets'}
@@ -351,7 +351,7 @@ export default function EventTicketPanel({
               <div key={ticket.id} className="flex items-center justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
                 <div className="min-w-0">
                   <p className="text-[15px] font-semibold">{ticket.name}</p>
-                  <p className="text-[12.5px] text-ink-3">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? 'par date' : 'par commande'}</p>
+                  <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? 'par date' : 'par commande'}</p>
                   {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
                   <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
                   {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}

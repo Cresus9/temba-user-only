@@ -10,10 +10,13 @@ export function useMetaAddToCart(
   qty: Record<string, number>,
   unitPrice: (ticketTypeId: string) => number,
   currency?: string | null,
+  lines = 1,
 ) {
   const previous = useRef<Record<string, number>>({});
   const priceRef = useRef(unitPrice);
   priceRef.current = unitPrice;
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
 
   useEffect(() => {
     const before = previous.current;
@@ -27,6 +30,7 @@ export function useMetaAddToCart(
           unitPrice: priceRef.current(ticketTypeId),
           quantity: Number(quantity),
           currency,
+          lines: linesRef.current,
         });
       }
     });

@@ -67,13 +67,21 @@ export function clientIp(req: Request): string {
 /** Fields saved on payments.metadata at checkout. Hashed only when the webhook sends. */
 export function metaAttribution(
   req: Request,
-  body: { fbp?: string | null; fbc?: string | null; phone?: string | null; email?: string | null },
+  body: {
+    fbp?: string | null;
+    fbc?: string | null;
+    client_user_agent?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  },
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const fbp = cookieValue(body.fbp);
   const fbc = cookieValue(body.fbc);
   const ip = clientIp(req);
-  const ua = (req.headers.get("user-agent") || "").trim();
+  // The browser's own user agent (sent with the payment) wins over the request header.
+  const bodyUa = typeof body.client_user_agent === "string" ? body.client_user_agent.trim() : "";
+  const ua = bodyUa || (req.headers.get("user-agent") || "").trim();
   const email = realEmail(body.email);
   const phone = phoneDigits(body.phone);
   const sourceHost = requestSourceHost(req);
@@ -95,6 +103,16 @@ function money(value: number, currency: string): number {
 function currencyCode(currency?: string | null): string {
   const code = (currency || "XOF").trim().toUpperCase();
   return code === "FCFA" || code === "CFA" ? "XOF" : code;
+}
+
+function contentIds(quantities: unknown, eventId: string): string[] {
+  if (quantities && typeof quantities === "object") {
+    const ids = Object.entries(quantities as Record<string, unknown>)
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([id]) => id);
+    if (ids.length) return ids;
+  }
+  return eventId ? [eventId] : [];
 }
 
 function itemCount(quantities: unknown): number {
@@ -192,7 +210,8 @@ export async function sendMetaPurchase(supabase: SupabaseLike, paymentId: string
         custom_data: {
           currency,
           value: money(rawValue, currency),
-          content_ids: eventId ? [eventId] : [],
+          // Same ids as the browser events: ticket type ids (order keys), event id as a fallback.
+          content_ids: contentIds(order.ticket_quantities, eventId),
           content_type: "product",
           num_items: itemCount(order.ticket_quantities),
         },

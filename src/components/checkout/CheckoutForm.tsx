@@ -154,6 +154,7 @@ export default function CheckoutForm({
       value: grandTotal,
       currency,
       numItems,
+      contentIds: Object.entries(tickets).filter(([, qty]) => Number(qty) > 0).map(([id]) => id),
     });
   };
 
@@ -170,6 +171,7 @@ export default function CheckoutForm({
       value: subtotal + addonTotal,
       currency: currency || 'XOF',
       numItems,
+      contentIds: Object.entries(tickets).filter(([, qty]) => Number(qty) > 0).map(([id]) => id),
     });
     checkoutTracked.current = true;
   }, [pricesReady, eventId, subtotal, addonTotal, currency, tickets]);

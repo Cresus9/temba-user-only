@@ -68,6 +68,7 @@ type CreatePaymentBody = {
   guest_phone?: string | null;
   fbp?: string | null;
   fbc?: string | null;
+  client_user_agent?: string | null;
   /** Candidate code from ?r= (legacy ?ref=). The database resolves it. */
   attribution_code?: string | null;
   /** Mobile sometimes sends the same ?r= code under this name only. */
@@ -494,6 +495,7 @@ Deno.serve(async (req) => {
           ...metaAttribution(req, {
             fbp: body.fbp,
             fbc: body.fbc,
+            client_user_agent: body.client_user_agent,
             phone: guest_phone,
             email: guest_email,
           }),

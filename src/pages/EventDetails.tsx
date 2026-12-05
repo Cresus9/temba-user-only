@@ -41,6 +41,7 @@ import { calendarDayInZone, formatEventTime } from '../utils/formatters';
 import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, spanFor } from '../utils/eventDisplay';
 import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
+import { isMetaInAppBrowser } from '../utils/inAppBrowser';
 
 interface EventDate {
   id: string;
@@ -73,6 +74,8 @@ export default function EventDetails() {
   const [heroLoaded, setHeroLoaded] = useState(false);
   // Phones get the app layout: small poster beside the title, tickets right below.
   const phone = usePhoneLayout();
+  // Facebook / Instagram in-app browser: no app banner above the tickets (it pushed VIP off the first screen).
+  const metaInApp = useMemo(() => isMetaInAppBrowser(), []);
   const [venue,         setVenue]         = useState<{ id: string; name: string; slug: string | null; city: string | null; verified: boolean; serviceCount: number } | null>(null);
 
   // Another event's flyer starts fresh.
@@ -563,9 +566,9 @@ export default function EventDetails() {
         )}
       </section>
 
-      <OpenInAppBanner />
+      {!metaInApp && <OpenInAppBanner />}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 px-5 pt-6 min-[1280px]:grid-cols-[minmax(0,1fr)_380px] min-[1280px]:px-16 min-[1440px]:grid-cols-[minmax(0,1fr)_400px] min-[1440px]:px-20">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 px-5 pt-6 max-md:pt-4 min-[1280px]:grid-cols-[minmax(0,1fr)_380px] min-[1280px]:px-16 min-[1440px]:grid-cols-[minmax(0,1fr)_400px] min-[1440px]:px-20">
         <div className="order-2 min-w-0 space-y-10 min-[1280px]:order-1">
           {phone && (
             <div className="flex flex-wrap gap-2">
@@ -692,6 +695,7 @@ export default function EventDetails() {
           ) : (
             <EventTicketPanel event={event} dates={eventDates} />
           )}
+          {metaInApp && <div className="mt-4 overflow-hidden rounded-[14px] border border-line"><OpenInAppBanner /></div>}
         </aside>
       </div>
 
