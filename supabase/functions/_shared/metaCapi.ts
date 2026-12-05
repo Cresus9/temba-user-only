@@ -13,6 +13,30 @@ type SupabaseLike = {
   from: (table: string) => any;
 };
 
+/** Browser checkouts from any other site (Netlify previews, localhost) never reach Meta. */
+const TRACKED_WEB_HOSTS = ["tembas.com", "www.tembas.com"];
+
+/** Host of the page that started the payment, from Origin or Referer. Empty for the native app. */
+export function requestSourceHost(req: Request): string {
+  for (const header of ["origin", "referer"]) {
+    const raw = (req.headers.get(header) || "").trim();
+    if (!raw || raw === "null") continue;
+    try {
+      return new URL(raw).hostname.toLowerCase();
+    } catch {
+      /* not a URL */
+    }
+  }
+  return "";
+}
+
+export function isTrackedSourceHost(host?: string | null): boolean {
+  const value = (host || "").trim().toLowerCase();
+  // No host = native app or server-to-server call: keep sending as before.
+  if (!value) return true;
+  return TRACKED_WEB_HOSTS.includes(value);
+}
+
 function realEmail(email?: string | null): string | undefined {
   const trimmed = (email || "").trim().toLowerCase();
   if (!trimmed || !trimmed.includes("@") || trimmed.endsWith(PLACEHOLDER_EMAIL)) return undefined;
@@ -52,6 +76,8 @@ export function metaAttribution(
   const ua = (req.headers.get("user-agent") || "").trim();
   const email = realEmail(body.email);
   const phone = phoneDigits(body.phone);
+  const sourceHost = requestSourceHost(req);
+  if (sourceHost) out.source_host = sourceHost;
   if (fbp) out.fbp = fbp;
   if (fbc) out.fbc = fbc;
   if (ip) out.client_ip = ip;
@@ -100,6 +126,7 @@ export async function sendMetaPurchase(supabase: SupabaseLike, paymentId: string
       ? payment.metadata as Record<string, unknown>
       : {};
     if (meta.meta_capi_sent === true) return;
+    if (!isTrackedSourceHost(typeof meta.source_host === "string" ? meta.source_host : null)) return;
     if (payment.created_at) {
       const age = Date.now() - new Date(payment.created_at).getTime();
       if (Number.isFinite(age) && age > 6 * 24 * 60 * 60 * 1000) return;

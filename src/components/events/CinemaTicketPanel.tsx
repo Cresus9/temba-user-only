@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarBlank, Clock, FilmStrip, MapPin, Minus, Plus } from '@phosphor-icons/react';
 import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
+import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { calendarDayInZone } from '../../utils/formatters';
 import {
   crossesMidnight,
@@ -78,6 +79,7 @@ export default function CinemaTicketPanel({
     [qty, chosen, types],
   );
   const { fees } = useFeeCalculation(event.id, selections);
+  useMetaAddToCart(event.id, qty, (id) => seancePrice(chosen, id, Number(types.find((t) => t.id === id)?.price || 0)), event.currency);
   const subtotal = selections.reduce((sum, s) => sum + s.price * s.quantity, 0);
   const total = subtotal + (fees.total_buyer_fees || 0);
   const count = selections.reduce((sum, s) => sum + s.quantity, 0);

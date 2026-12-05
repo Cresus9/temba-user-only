@@ -10,6 +10,7 @@ import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime 
 import { addDays } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
+import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -166,6 +167,7 @@ export default function EventTicketPanel({
     const ticket = types.find((row) => row.id === item.ticket_type_id);
     return ticket ? item.quantity * dateFactor > Number(ticket.available) : false;
   });
+  useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency);
   const openTiers = types.filter(onSale);
   const minOpen = openTiers.length ? Math.min(...openTiers.map((ticket) => Number(ticket.price))) : 0;
 

@@ -42,8 +42,17 @@ export function moneyAmount(value: number, currency: string): number {
   return Math.round(amount * 100) / 100;
 }
 
+/** Only the production site reports to Meta. Netlify previews, deploy previews and localhost stay silent. */
+export const META_TRACKED_HOSTS = ['tembas.com', 'www.tembas.com'];
+
+export function isMetaTrackedHost(hostname?: string | null): boolean {
+  const host = (hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')).trim().toLowerCase();
+  return META_TRACKED_HOSTS.includes(host);
+}
+
 function fbq(): Fbq | null {
   if (typeof window === 'undefined' || typeof window.fbq !== 'function') return null;
+  if (!isMetaTrackedHost()) return null;
   return window.fbq;
 }
 
@@ -60,6 +69,8 @@ function readCookie(name: string): string | undefined {
 
 /** First-party Meta cookies. Sent with the payment so the webhook can match the browser Purchase. */
 export function metaBrowserMatch(): { fbp?: string; fbc?: string } {
+  // Previews share the production backend: send no Meta cookies from them.
+  if (!isMetaTrackedHost()) return {};
   const fbp = readCookie('_fbp');
   const fbc = readCookie('_fbc');
   return {
@@ -120,6 +131,44 @@ export function trackInitiateCheckout(args: {
     currency,
     num_items: numItems,
   });
+}
+
+/**
+ * AddToCart when a ticket is added or its quantity goes up.
+ * Once per ticket type and quantity level per page open: going 1 → 0 → 1 does not send twice.
+ */
+const cartHighWater = new Map<string, number>();
+
+export function resetAddToCartMemory() {
+  cartHighWater.clear();
+}
+
+export function trackAddToCart(args: {
+  eventId: string;
+  ticketTypeId: string;
+  unitPrice: number;
+  quantity: number;
+  currency?: string | null;
+}): boolean {
+  if (!args.eventId || !args.ticketTypeId) return false;
+  const quantity = Math.max(0, Math.round(Number(args.quantity) || 0));
+  const key = `${args.eventId}:${args.ticketTypeId}`;
+  const reported = cartHighWater.get(key) ?? 0;
+  if (quantity <= reported) return false;
+  const pixel = fbq();
+  if (!pixel) return false;
+  cartHighWater.set(key, quantity);
+  const currency = currencyCode(args.currency);
+  const added = quantity - reported;
+  pixel('track', 'AddToCart', {
+    content_ids: [args.eventId],
+    content_type: 'product',
+    contents: [{ id: args.ticketTypeId, quantity: added }],
+    value: moneyAmount(Number(args.unitPrice) * added, currency),
+    currency,
+    num_items: added,
+  });
+  return true;
 }
 
 /** Same-browser copy of the checkout total, so Purchase can use it after the payment redirect. */

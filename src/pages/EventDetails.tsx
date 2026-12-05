@@ -40,6 +40,7 @@ import { useEventSchedule } from '../hooks/useEventSchedule';
 import { calendarDayInZone, formatEventTime } from '../utils/formatters';
 import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, spanFor } from '../utils/eventDisplay';
 import { categoryLabelFr } from '../utils/labels';
+import { usePhoneLayout } from '../hooks/usePhoneLayout';
 
 interface EventDate {
   id: string;
@@ -70,6 +71,8 @@ export default function EventDetails() {
   const [heroOriginal, setHeroOriginal] = useState(false);
   // Keeps the flyer's space while it downloads so the title does not jump.
   const [heroLoaded, setHeroLoaded] = useState(false);
+  // Phones get the app layout: small poster beside the title, tickets right below.
+  const phone = usePhoneLayout();
   const [venue,         setVenue]         = useState<{ id: string; name: string; slug: string | null; city: string | null; verified: boolean; serviceCount: number } | null>(null);
 
   // Another event's flyer starts fresh.
@@ -428,6 +431,15 @@ export default function EventDetails() {
     ? 'Ouvert tous les jours'
     : formatCalendarDate(eventDates[0]?.date || event.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, tz);
   const clock = formatEventTime(eventDates[0]?.start_time || event.time);
+  // "sam. 19 déc. → dim. 20 déc." like the app. formatCalendarDate reads the ISO day without new Date("YYYY-MM-DD").
+  const firstDay = eventDates[0]?.date || event.date;
+  const lastDay = eventDates.length > 1 ? eventDates[eventDates.length - 1].date : null;
+  const shortWhen = (iso: string | null | undefined) => formatCalendarDate(iso, { weekday: 'short', day: 'numeric', month: 'short' }, tz);
+  const phoneWhen = event.is_permanent
+    ? 'Ouvert tous les jours'
+    : lastDay && lastDay.split('T')[0] !== String(firstDay || '').split('T')[0]
+      ? `${shortWhen(firstDay)} → ${shortWhen(lastDay)}`
+      : shortWhen(firstDay);
   const artists = ([...((event as any).event_artists || [])] as any[])
     .sort((a, b) => (a.display_order ?? 99) - (b.display_order ?? 99))
     .map((row) => ({ ...row.artists, role: row.role }))
@@ -474,6 +486,35 @@ export default function EventDetails() {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#14162B] via-[#14162B]/75 to-[#14162B]/40" />
+        {phone ? (
+          <div className="relative px-5 py-4">
+            <div className="flex items-start gap-4">
+              {event.image_url ? (
+                <img
+                  src={(!heroOriginal && resizedImageUrl(event.image_url, 240)) || event.image_url}
+                  onError={() => setHeroOriginal(true)}
+                  alt={`Affiche ${event.title}`}
+                  width={88}
+                  height={104}
+                  decoding="async"
+                  className="h-[104px] w-[88px] shrink-0 rounded-[10px] bg-white/10 object-cover"
+                />
+              ) : null}
+              <div className="min-w-0 flex-1 text-white [&_h1]:!text-white [&_p]:!text-white">
+                {kindLabel && <p className="text-[12px] font-semibold uppercase tracking-[0.04em] !text-white/70">{categoryLabelFr(kindLabel)}</p>}
+                <h1 className="mt-0.5 font-display text-[21px] font-bold leading-[1.12] tracking-[-0.02em] !text-white">{event.title}</h1>
+                <p className="mt-2 flex items-start gap-1.5 text-[14px] leading-snug !text-white">
+                  <CalendarBlank size={16} className="mt-0.5 shrink-0" />
+                  <span>{phoneWhen}{clock && !event.is_permanent ? ` · ${clock}` : ''}</span>
+                </p>
+                <p className="mt-1 flex items-start gap-1.5 text-[14px] leading-snug !text-white">
+                  <MapPin size={16} className="mt-0.5 shrink-0" />
+                  <span className="min-w-0">{place.label}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="relative px-5 py-6 min-[1280px]:px-16 min-[1280px]:py-8 min-[1440px]:px-20 lg:pr-[460px]">
           <nav aria-label="Fil d'Ariane" className="flex flex-wrap items-center gap-1.5 text-[13px] text-white/70">
             <Link to="/" className="hover:text-white">Accueil</Link>
@@ -519,12 +560,22 @@ export default function EventDetails() {
             </div>
           </div>
         </div>
+        )}
       </section>
 
       <OpenInAppBanner />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 px-5 pt-6 min-[1280px]:grid-cols-[minmax(0,1fr)_380px] min-[1280px]:px-16 min-[1440px]:grid-cols-[minmax(0,1fr)_400px] min-[1440px]:px-20">
         <div className="order-2 min-w-0 space-y-10 min-[1280px]:order-1">
+          {phone && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><WhatsappLogo size={16} /> Partager</button>
+              {!event.is_permanent && (
+                <button type="button" onClick={addToCalendar} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><CalendarBlank size={16} /> Calendrier</button>
+              )}
+              <button type="button" onClick={copyLink} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><Copy size={16} /> Copier le lien</button>
+            </div>
+          )}
           {event.description && (
             <section>
               <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">À propos</h2>
