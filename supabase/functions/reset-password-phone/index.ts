@@ -1,323 +1,259 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+// supabase/functions/reset-password-phone/index.ts
+//
+// Resets the password of a phone-login account (auth email "<digits>@temba.temp")
+// after checking the SMS code stored in public.otp_codes by send-otp.
+//
+// Accepted bodies (both styles, so every client works):
+//   { phone, newPassword,  otpCode  }   tembas.com, mobile app
+//   { phone, new_password, otp_code }   organizer / admin portal (older builds)
+//
+// Security rules:
+//   - the SMS code is ALWAYS required (no "already verified" shortcut);
+//   - expired codes are refused;
+//   - every wrong guess increments otp_codes.attempts; after max_attempts (5) the code is locked;
+//   - the otp_codes row is deleted after a successful reset so the code cannot be reused.
+//
+// Logs contain field NAMES and step outcomes only, never codes, passwords or full phone numbers.
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
 
-interface ResetPasswordRequest {
-  phone: string;
-  newPassword: string;
-  otpCode?: string; // Optional: if provided, verify OTP first
-}
+const MSG = {
+  missing: "Veuillez saisir votre numéro, le code reçu par SMS et un nouveau mot de passe.",
+  shortPassword: "Votre mot de passe doit contenir au moins 8 caractères.",
+  badPhone: "Le numéro de téléphone n'est pas valide.",
+  expired: "Ce code a expiré. Veuillez demander un nouveau code.",
+  wrongCode: "Code incorrect. Veuillez réessayer.",
+  tooMany: "Trop de tentatives. Veuillez demander un nouveau code.",
+  noAccount: "Aucun compte Temba n'est associé à ce numéro.",
+  server: "Une erreur est survenue. Veuillez réessayer dans un instant.",
+  success: "Votre mot de passe a été réinitialisé.",
+};
 
-interface ResetPasswordResponse {
-  success: boolean;
-  message?: string;
-  error?: string;
-}
+const DEFAULT_MAX_ATTEMPTS = 5;
+const LIST_USERS_PAGE_SIZE = 1000;
+const LIST_USERS_MAX_PAGES = 50;
 
-// Helper function to normalize phone number to E.164 format
+const json = (body: Record<string, unknown>, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+const fail = (error: string, status: number) => json({ success: false, error }, status);
+
+// Same normalization as the live reset-password-phone / verify-otp (E.164, default +226).
 function normalizePhone(phone: string): string {
   if (!phone) return phone;
-  // Remove all non-numeric characters except +
-  let cleaned = phone.replace(/[^\d+]/g, '');
-  
-  // If no +, add country code (default to +226 for Burkina Faso)
-  if (!cleaned.startsWith('+')) {
-    cleaned = cleaned.replace(/^0+/, ''); // Remove leading zeros
-    if (!cleaned.startsWith('226')) {
-      cleaned = '+226' + cleaned;
-    } else {
-      cleaned = '+' + cleaned;
-    }
+  let cleaned = phone.replace(/[^\d+]/g, "");
+  if (!cleaned.startsWith("+")) {
+    cleaned = cleaned.replace(/^0+/, "");
+    cleaned = cleaned.startsWith("226") ? "+" + cleaned : "+226" + cleaned;
   }
-  
   return cleaned;
 }
 
+const maskPhone = (p: string) => (p.length > 6 ? `${p.slice(0, 4)}…${p.slice(-2)}` : "…");
+
+const asTrimmedString = (v: unknown): string =>
+  typeof v === "string" ? v.trim() : typeof v === "number" ? String(v).trim() : "";
+
+interface OtpRow {
+  id: string;
+  phone: string;
+  code: string;
+  expires_at: string;
+  verified: boolean;
+  attempts: number;
+  max_attempts: number | null;
+}
+
+/** Find the auth user for "<digits>@temba.temp" without scanning only the first 50 users. */
+async function findUserIdByTempEmail(
+  supabase: SupabaseClient,
+  tempEmail: string,
+): Promise<{ userId: string | null; error: boolean }> {
+  // 1) profiles.email mirrors the auth email for phone users (indexed).
+  const { data: profiles, error: profileError } = await supabase
+    .from("profiles")
+    .select("user_id")
+    .eq("email", tempEmail)
+    .not("user_id", "is", null)
+    .limit(5);
+
+  if (profileError) {
+    console.error("[reset-password-phone] profiles lookup failed:", profileError.message);
+  }
+
+  for (const row of profiles ?? []) {
+    const candidate = (row as { user_id: string | null }).user_id;
+    if (!candidate) continue;
+    try {
+      const { data, error } = await supabase.auth.admin.getUserById(candidate);
+      if (error) {
+        console.error("[reset-password-phone] getUserById failed:", error.message);
+        continue;
+      }
+      if (data?.user?.email?.toLowerCase() === tempEmail) {
+        return { userId: data.user.id, error: false };
+      }
+    } catch (e) {
+      console.error("[reset-password-phone] getUserById threw:", e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  // 2) Fallback: page through every auth user (1000 per page).
+  console.log("[reset-password-phone] profile lookup gave no match, paging auth users");
+  for (let page = 1; page <= LIST_USERS_MAX_PAGES; page++) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: LIST_USERS_PAGE_SIZE });
+    if (error) {
+      console.error("[reset-password-phone] listUsers failed:", error.message);
+      return { userId: null, error: true };
+    }
+    const users = data?.users ?? [];
+    const match = users.find((u) => u.email?.toLowerCase() === tempEmail);
+    if (match) return { userId: match.id, error: false };
+    if (users.length < LIST_USERS_PAGE_SIZE) break;
+  }
+  return { userId: null, error: false };
+}
+
 serve(async (req) => {
-  // Handle CORS preflight requests
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return fail(MSG.server, 405);
   }
 
   try {
-    // Create Supabase client with service role key for admin operations
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    const supabase = createClient(supabaseUrl, supabaseServiceKey)
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !supabaseServiceKey) {
+      console.error("[reset-password-phone] missing Supabase env vars");
+      return fail(MSG.server, 500);
+    }
+    const supabase = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
-    // Get the request body
-    const { phone, newPassword, otpCode }: ResetPasswordRequest = await req.json()
-
-    // Validate input
-    if (!phone || !newPassword) {
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: 'Phone number and new password are required' 
-        }),
-        { 
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed = await req.json();
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      console.log("[reset-password-phone] body is not valid JSON");
+      return fail(MSG.missing, 400);
     }
 
-    // Validate password length
+    // Field names only, never values.
+    console.log("[reset-password-phone] received fields:", Object.keys(body).join(",") || "(none)");
+
+    const phone = asTrimmedString(body.phone);
+    const newPasswordRaw = body.newPassword ?? body.new_password;
+    const newPassword = typeof newPasswordRaw === "string" ? newPasswordRaw : "";
+    const otpCode = asTrimmedString(body.otpCode ?? body.otp_code);
+
+    if (!phone || !newPassword || !otpCode) {
+      console.log("[reset-password-phone] rejected: missing", {
+        phone: !!phone,
+        password: !!newPassword,
+        code: !!otpCode,
+      });
+      return fail(MSG.missing, 400);
+    }
+
     if (newPassword.length < 8) {
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: 'Password must be at least 8 characters long' 
-        }),
-        { 
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+      return fail(MSG.shortPassword, 400);
     }
 
-    // Normalize phone number
-    const normalizedPhone = normalizePhone(phone)
-    
-    // Validate phone format
+    const normalizedPhone = normalizePhone(phone);
     if (!/^\+\d{7,15}$/.test(normalizedPhone)) {
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: 'Invalid phone number format' 
-        }),
-        { 
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+      return fail(MSG.badPhone, 400);
     }
 
-    console.log('Resetting password for phone:', normalizedPhone)
+    // --- Step 1: check the SMS code (one row per phone: unique index otp_codes_phone_key) ---
+    const { data: otpData, error: otpError } = await supabase
+      .from("otp_codes")
+      .select("id, phone, code, expires_at, verified, attempts, max_attempts")
+      .eq("phone", normalizedPhone)
+      .maybeSingle();
 
-    // Step 1: Verify OTP (either verify now or check if already verified)
-    let otpRecord = null
-    
-    if (otpCode) {
-      // Verify OTP code now
-      const { data: otpData, error: otpError } = await supabase
-        .from('otp_codes')
-        .select('*')
-        .eq('phone', normalizedPhone)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single()
-
-      if (otpError || !otpData) {
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'OTP code not found. Please request a new code.' 
-          }),
-          { 
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      // Check if expired
-      const expiresAt = new Date(otpData.expires_at)
-      const now = new Date()
-      if (now > expiresAt) {
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'OTP code has expired. Please request a new code.' 
-          }),
-          { 
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      // Verify code
-      if (otpData.code !== otpCode.trim()) {
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'Invalid OTP code. Please try again.' 
-          }),
-          { 
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      // Mark as verified
-      await supabase
-        .from('otp_codes')
-        .update({ 
-          verified: true,
-          updated_at: new Date().toISOString()
-        })
-        .eq('phone', normalizedPhone)
-        .eq('id', otpData.id)
-
-      otpRecord = otpData
-    } else {
-      // Check if OTP was already verified
-      const { data: verifiedOtps, error: otpError } = await supabase
-        .from('otp_codes')
-        .select('*')
-        .eq('phone', normalizedPhone)
-        .eq('verified', true)
-        .order('updated_at', { ascending: false })
-        .limit(1)
-
-      if (otpError) {
-        console.error('Error checking verified OTP:', otpError)
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'Error checking OTP verification. Please try again.' 
-          }),
-          { 
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      if (!verifiedOtps || verifiedOtps.length === 0) {
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'OTP verification required. Please verify your phone number first.' 
-          }),
-          { 
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      const verifiedOtp = verifiedOtps[0]
-
-      // Check if verification is recent (within last 10 minutes)
-      const verifiedAt = new Date(verifiedOtp.updated_at)
-      const now = new Date()
-      const minutesSinceVerification = (now.getTime() - verifiedAt.getTime()) / (1000 * 60)
-      
-      if (minutesSinceVerification > 10) {
-        return new Response(
-          JSON.stringify({ 
-            success: false,
-            error: 'OTP verification expired. Please request a new code.' 
-          }),
-          { 
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-          }
-        )
-      }
-
-      otpRecord = verifiedOtp
+    if (otpError) {
+      console.error("[reset-password-phone] otp_codes read failed:", otpError.message);
+      return fail(MSG.server, 500);
+    }
+    if (!otpData) {
+      console.log("[reset-password-phone] no code on file for", maskPhone(normalizedPhone));
+      return fail(MSG.expired, 400);
     }
 
-    // Step 2: Find user by phone number
-    // Phone-based users have email format: {phoneDigits}@temba.temp
-    const phoneDigits = normalizedPhone.replace(/[^0-9]/g, '')
-    const tempEmail = `${phoneDigits}@temba.temp`
-
-    console.log('Looking for user with email:', tempEmail)
-
-    // Get user by email
-    const { data: authUsers, error: authError } = await supabase.auth.admin.listUsers()
-    
-    if (authError) {
-      console.error('Error listing users:', authError)
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: 'Error finding user account' 
-        }),
-        { 
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+    const otp = otpData as OtpRow;
+    if (Date.now() > new Date(otp.expires_at).getTime()) {
+      console.log("[reset-password-phone] code expired for", maskPhone(normalizedPhone));
+      return fail(MSG.expired, 400);
     }
 
-    const user = authUsers.users.find(u => u.email === tempEmail)
-
-    if (!user) {
-      console.log('User not found with email:', tempEmail)
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: 'No account found with this phone number' 
-        }),
-        { 
-          status: 404,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+    // verify-otp also counts its own successful check in `attempts`, so a verified row
+    // has one "good" attempt that must not count against the limit.
+    const maxAttempts = otp.max_attempts && otp.max_attempts > 0 ? otp.max_attempts : DEFAULT_MAX_ATTEMPTS;
+    const attempts = otp.attempts ?? 0;
+    const failedAttempts = otp.verified ? Math.max(0, attempts - 1) : attempts;
+    if (failedAttempts >= maxAttempts) {
+      console.log("[reset-password-phone] too many attempts for", maskPhone(normalizedPhone));
+      return fail(MSG.tooMany, 429);
     }
 
-    console.log('Found user:', user.id)
+    if (otp.code !== otpCode) {
+      const { error: incError } = await supabase
+        .from("otp_codes")
+        .update({ attempts: attempts + 1, updated_at: new Date().toISOString() })
+        .eq("id", otp.id);
+      if (incError) {
+        console.error("[reset-password-phone] attempts update failed:", incError.message);
+      }
+      console.log("[reset-password-phone] wrong code for", maskPhone(normalizedPhone));
+      return failedAttempts + 1 >= maxAttempts ? fail(MSG.tooMany, 429) : fail(MSG.wrongCode, 400);
+    }
 
-    // Step 3: Update user password using admin API
-    const { data: updatedUser, error: updateError } = await supabase.auth.admin.updateUserById(
-      user.id,
-      { password: newPassword }
-    )
+    // --- Step 2: find the account ---
+    const tempEmail = `${normalizedPhone.replace(/[^0-9]/g, "")}@temba.temp`;
+    const { userId, error: lookupError } = await findUserIdByTempEmail(supabase, tempEmail);
+    if (lookupError) return fail(MSG.server, 500);
+    if (!userId) {
+      console.log("[reset-password-phone] no account for", maskPhone(normalizedPhone));
+      return fail(MSG.noAccount, 404);
+    }
 
+    // --- Step 3: update the password ---
+    const { error: updateError } = await supabase.auth.admin.updateUserById(userId, {
+      password: newPassword,
+    });
     if (updateError) {
-      console.error('Error updating password:', updateError)
-      return new Response(
-        JSON.stringify({ 
-          success: false,
-          error: updateError.message || 'Failed to update password' 
-        }),
-        { 
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+      console.error("[reset-password-phone] updateUserById failed:", updateError.message);
+      return fail(MSG.server, 500);
     }
 
-    console.log('Password updated successfully for user:', user.id)
+    // --- Step 4: burn the code ---
+    const { error: deleteError } = await supabase.from("otp_codes").delete().eq("id", otp.id);
+    if (deleteError) {
+      console.error("[reset-password-phone] otp_codes delete failed:", deleteError.message);
+    }
 
-    // Step 4: Mark OTP as used (set verified to false or delete)
-    // We'll delete the OTP record to prevent reuse
-    await supabase
-      .from('otp_codes')
-      .delete()
-      .eq('phone', normalizedPhone)
-      .eq('verified', true)
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        message: 'Password reset successfully'
-      }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-
+    console.log("[reset-password-phone] password reset for user", userId);
+    return json({ success: true, message: MSG.success });
   } catch (error) {
-    console.error('Reset password function error:', error)
-    return new Response(
-      JSON.stringify({ 
-        success: false,
-        error: error instanceof Error ? error.message : 'Internal server error' 
-      }),
-      { 
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-      }
-    )
+    console.error(
+      "[reset-password-phone] unexpected error:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return fail(MSG.server, 500);
   }
-})
-
+});

@@ -21,6 +21,14 @@ interface PhoneRegisterData {
   password: string;
 }
 
+/** French fallback when reset-password-phone returns no readable error. */
+function resetPasswordFallbackMessage(status: number): string {
+  if (status === 404) return "Aucun compte Temba n'est associé à ce numéro.";
+  if (status === 429) return 'Trop de tentatives. Veuillez demander un nouveau code.';
+  if (status === 400) return 'Code incorrect ou expiré. Veuillez réessayer.';
+  return 'Une erreur est survenue. Veuillez réessayer dans un instant.';
+}
+
 class AuthService {
   /**
    * Login with email or phone number
@@ -366,22 +374,27 @@ class AuthService {
    * @param otpCode - Optional OTP code (if not provided, assumes OTP was already verified)
    */
   async resetPasswordWithPhone(phone: string, newPassword: string, otpCode?: string) {
+    if (!isValidPhone(phone)) {
+      throw new Error("Le numéro de téléphone n'est pas valide.");
+    }
+
+    // Validate password strength
+    const validation = validatePassword(newPassword);
+    if (!validation.isValid) {
+      throw new Error(validation.errors.join(', '));
+    }
+
+    if (!otpCode || !otpCode.trim()) {
+      throw new Error('Veuillez saisir le code reçu par SMS.');
+    }
+
+    const normalizedPhone = normalizePhone(phone);
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+    let response: Response;
     try {
-      if (!isValidPhone(phone)) {
-        throw new Error('Format de numéro de téléphone invalide');
-      }
-
-      // Validate password strength
-      const validation = validatePassword(newPassword);
-      if (!validation.isValid) {
-        throw new Error(validation.errors.join(', '));
-      }
-
-      const normalizedPhone = normalizePhone(phone);
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-      const response = await fetch(`${supabaseUrl}/functions/v1/reset-password-phone`, {
+      response = await fetch(`${supabaseUrl}/functions/v1/reset-password-phone`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -391,25 +404,24 @@ class AuthService {
         body: JSON.stringify({
           phone: normalizedPhone,
           newPassword: newPassword,
-          otpCode: otpCode
+          otpCode: otpCode.trim()
         })
       });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Failed to reset password' }));
-        throw new Error(errorData.error || `HTTP ${response.status}: Failed to reset password`);
-      }
-
-      const result = await response.json();
-      if (!result.success) {
-        throw new Error(result.error || 'Échec de la réinitialisation du mot de passe');
-      }
-
-      return result;
-    } catch (error: any) {
-      console.error('Erreur réinitialisation mot de passe par téléphone:', error);
-      throw new Error(error.message || 'Échec de la réinitialisation du mot de passe');
+    } catch (networkError) {
+      console.error('Erreur réseau réinitialisation mot de passe par téléphone:', networkError);
+      throw new Error('Connexion impossible. Vérifiez votre connexion internet et réessayez.');
     }
+
+    // The server answers in French ({ success, error | message }); show its message as-is.
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; message?: string } | null;
+
+    if (!response.ok || !result?.success) {
+      const serverError = typeof result?.error === 'string' && result.error.trim() ? result.error.trim() : '';
+      console.error('Erreur réinitialisation mot de passe par téléphone:', response.status);
+      throw new Error(serverError || resetPasswordFallbackMessage(response.status));
+    }
+
+    return result;
   }
 }
 

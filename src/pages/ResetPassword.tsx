@@ -53,20 +53,74 @@ export default function ResetPassword() {
       }
     );
 
+    // Links that the web client cannot exchange by itself:
+    //  - "#access_token=…&refresh_token=…" (implicit links, e.g. requested from the mobile app
+    //    or opened in another browser). Our client uses PKCE and rejects them on init,
+    //    but the tokens are still valid, so we open the session ourselves.
+    //  - "?token_hash=…&type=recovery" (email template using {{ .TokenHash }}), which works
+    //    on any browser or device.
+    let exchangingLinkTokens = false;
+    const hashAccessToken = hashParams.get('access_token');
+    const hashRefreshToken = hashParams.get('refresh_token');
+    const queryParams = new URLSearchParams(window.location.search);
+    const tokenHash = queryParams.get('token_hash');
+    const tokenType = queryParams.get('type');
+
+    const clearLinkTokensFromUrl = () => {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    };
+
+    if (hashAccessToken && hashRefreshToken) {
+      exchangingLinkTokens = true;
+      supabase.auth
+        .setSession({ access_token: hashAccessToken, refresh_token: hashRefreshToken })
+        .then(({ data, error: sessionError }) => {
+          clearLinkTokensFromUrl();
+          if (sessionError || !data.session) {
+            setError('Lien de réinitialisation invalide ou expiré.');
+            return;
+          }
+          setIsValidToken(true);
+        })
+        .catch(() => {
+          clearLinkTokensFromUrl();
+          setError('Lien de réinitialisation invalide ou expiré.');
+        });
+    } else if (tokenHash && tokenType === 'recovery') {
+      exchangingLinkTokens = true;
+      supabase.auth
+        .verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+        .then(({ data, error: otpError }) => {
+          clearLinkTokensFromUrl();
+          if (otpError || !data.session) {
+            setError('Le lien de réinitialisation a expiré. Veuillez demander un nouveau lien.');
+            return;
+          }
+          setIsValidToken(true);
+        })
+        .catch(() => {
+          clearLinkTokensFromUrl();
+          setError('Lien de réinitialisation invalide ou expiré.');
+        });
+    }
+
     // Fallback: if there is already an active session when the page loads
     // (e.g. the Supabase client already processed the hash on init),
     // getSession() will return it synchronously.
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setIsValidToken(true);
-    });
+    if (!exchangingLinkTokens) {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session) setIsValidToken(true);
+      });
+    }
 
-    // If after 5 s nothing has fired, the link is invalid/expired.
+    // If nothing has fired after the grace period, the link is invalid/expired.
+    // Exchanging link tokens needs a network round trip, so allow more time on slow connections.
     const timeout = setTimeout(() => {
       setIsValidToken((prev) => {
         if (!prev) setError('Lien de réinitialisation invalide ou expiré.');
         return prev;
       });
-    }, 5000);
+    }, exchangingLinkTokens ? 20000 : 5000);
 
     return () => {
       subscription.unsubscribe();
