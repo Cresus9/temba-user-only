@@ -67,7 +67,7 @@ export default function BookingHistory() {
           total,
           status,
           created_at,
-          event:events!inner (
+          event:events!fk_event!inner (
             title,
             date,
             time,
