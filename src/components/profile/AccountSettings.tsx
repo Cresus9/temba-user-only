@@ -22,31 +22,74 @@ export default function AccountSettings() {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    const toastIcon = <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />;
+
+    if (!currentPassword) {
+      toast.error('Veuillez saisir votre mot de passe actuel.', { icon: toastIcon });
+      return;
+    }
+    if (newPassword.length < 8) {
+      toast.error('Votre mot de passe doit contenir au moins 8 caractères.', { icon: toastIcon });
+      return;
+    }
     if (newPassword !== confirmPassword) {
-      toast.error(t('account.password.mismatch', { default: 'New passwords do not match' }), {
-        icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />,
-      });
+      toast.error('Les nouveaux mots de passe ne correspondent pas.', { icon: toastIcon });
+      return;
+    }
+    if (newPassword === currentPassword) {
+      toast.error("Le nouveau mot de passe doit être différent de l'actuel.", { icon: toastIcon });
       return;
     }
 
     try {
       setLoading(true);
-      const { error } = await supabase.auth.updateUser({ 
-        password: newPassword 
+
+      // Phone accounts sign in with "<digits>@temba.temp"; the session email is the login identifier.
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user?.email) {
+        throw new Error('Votre session a expiré. Veuillez vous reconnecter.');
+      }
+
+      // Check the current password before changing it.
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      });
+      if (verifyError) {
+        const msg = (verifyError.message || '').toLowerCase();
+        if (msg.includes('rate limit') || msg.includes('too many')) {
+          throw new Error('Trop de tentatives. Veuillez réessayer dans quelques minutes.');
+        }
+        throw new Error('Mot de passe actuel incorrect.');
+      }
+
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword
       });
 
-      if (error) throw error;
+      if (error) {
+        const msg = (error.message || '').toLowerCase();
+        if (msg.includes('different from the old')) {
+          throw new Error("Le nouveau mot de passe doit être différent de l'actuel.");
+        }
+        if (msg.includes('reauthenticat')) {
+          throw new Error('Pour des raisons de sécurité, veuillez vous reconnecter puis réessayer.');
+        }
+        if (msg.includes('weak') || msg.includes('at least')) {
+          throw new Error('Ce mot de passe est trop faible. Choisissez-en un plus long.');
+        }
+        throw new Error('Impossible de modifier le mot de passe. Veuillez réessayer dans un instant.');
+      }
 
-      toast.success(t('account.password.success', { default: 'Password updated successfully' }), {
-        icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />,
-      });
+      toast.success('Votre mot de passe a été modifié.', { icon: toastIcon });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (error: any) {
-      console.error('Password update error:', error);
-      toast.error(error.message || t('account.password.error', { default: 'Failed to update password' }), {
-        icon: <img src="/favicon.svg" alt="Temba Icon" className="w-6 h-6" />,
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      console.error('Erreur changement de mot de passe:', message);
+      toast.error(message || 'Impossible de modifier le mot de passe. Veuillez réessayer dans un instant.', {
+        icon: toastIcon,
       });
     } finally {
       setLoading(false);
