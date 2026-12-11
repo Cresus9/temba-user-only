@@ -21,6 +21,13 @@ import { eventPublicPath } from '../utils/eventPath';
 import { shortPlace } from '../utils/eventGeo';
 import { calendarDayInZone, formatCalendarDate } from '../utils/formatters';
 import Logo from '../components/brand/Logo';
+import AuthMethodSwitch from '../components/auth/AuthMethodSwitch';
+import {
+  authPanelProps,
+  initialAuthMethod,
+  readUrlAuthMethod,
+  readStoredAuthMethod,
+} from '../utils/authMethod';
 import { eventPricePresentation } from '../utils/labels';
 
 type LoginMethod = 'email' | 'phone';
@@ -32,7 +39,7 @@ const inputBase =
   'block w-full py-2.5 text-[14px] text-ink placeholder:text-ink-mute/70 bg-paper border border-line rounded-xl2 focus:outline-none focus:ring-2 focus:ring-brand focus:border-brand transition-colors disabled:opacity-60';
 
 export default function Login() {
-  const [loginMethod, setLoginMethod] = useState<LoginMethod>('phone');
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>(() => initialAuthMethod(window.location.search));
   const [countryCode, setCountryCode] = useState('+226');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -65,12 +72,14 @@ export default function Login() {
     } else {
       const rememberedEmail = localStorage.getItem('rememberedEmail');
       const rememberedPhone = localStorage.getItem('rememberedPhone');
+      // An explicit choice (URL or last switch) wins over the remembered login of the other kind.
+      const explicit = readUrlAuthMethod(window.location.search) ?? readStoredAuthMethod();
 
-      if (rememberedEmail) {
+      if (rememberedEmail && (!explicit || explicit === 'email')) {
         setEmailOrPhone(rememberedEmail);
         setLoginMethod('email');
         setRememberMe(true);
-      } else if (rememberedPhone) {
+      } else if (rememberedPhone && (!explicit || explicit === 'phone')) {
         const phoneInfo = getPhoneInfo(rememberedPhone);
         if (phoneInfo.countryCode && phoneInfo.localNumber) {
           setCountryCode(`+${phoneInfo.countryCode}`);
@@ -166,20 +175,28 @@ export default function Login() {
         </div>
         <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center">
         <h1 className="font-display text-[36px] font-bold leading-[1.05] tracking-tight md:text-[44px]">Retrouvez<br />vos billets.</h1>
-        <p className="mt-3 text-[16px] leading-relaxed text-ink-2">Connectez-vous avec le numéro utilisé lors de votre achat.</p>
+        <p className="mt-3 text-[16px] leading-relaxed text-ink-2">{loginMethod === 'email' ? 'Connectez-vous avec votre e-mail.' : 'Connectez-vous avec le numéro utilisé lors de votre achat.'}</p>
       {/* Error banner */}
       {error && (
-        <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl2 flex items-start gap-2.5 text-red-700">
+        <div className="mt-5 mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl2 flex items-start gap-2.5 text-red-700">
           <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
           <span className="text-[13px] leading-relaxed">{error}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+        <AuthMethodSwitch
+          value={loginMethod}
+          onChange={switchMethod}
+          idPrefix="login"
+          label="Méthode de connexion"
+          disabled={isLoading}
+        />
+
         {/* Email or Phone input */}
-        <div>
+        <div {...authPanelProps('login', loginMethod)}>
           <label htmlFor="emailOrPhone" className={labelClass}>
-            {loginMethod === 'email' ? 'Adresse email' : 'Numéro de téléphone'}
+            {loginMethod === 'email' ? 'Adresse e-mail' : 'Numéro de téléphone'}
           </label>
           {loginMethod === 'phone' ? (
             <div className="flex">
@@ -310,13 +327,6 @@ export default function Login() {
               <ArrowRight className="h-4 w-4" />
             </>
           )}
-        </button>
-        <button
-          type="button"
-          onClick={() => switchMethod(loginMethod === 'phone' ? 'email' : 'phone')}
-          className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line text-[15px] font-semibold"
-        >
-          {loginMethod === 'phone' ? 'Utiliser mon e-mail' : 'Utiliser mon téléphone'}
         </button>
       </form>
 

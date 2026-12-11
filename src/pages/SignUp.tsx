@@ -19,6 +19,8 @@ import { authService } from '../services/authService';
 import { isValidPhone, getPhoneInfo, detectInputType, normalizePhone } from '../utils/phoneValidation';
 import CountryCodeSelector from '../components/CountryCodeSelector';
 import AuthShell from '../components/auth/AuthShell';
+import AuthMethodSwitch from '../components/auth/AuthMethodSwitch';
+import { authPanelProps, initialAuthMethod } from '../utils/authMethod';
 import toast from 'react-hot-toast';
 import PageSEO from '../components/SEO/PageSEO';
 
@@ -35,7 +37,7 @@ const inputBase =
 
 export default function SignUp() {
   const [step, setStep] = useState<SignupStep>('form');
-  const [signupMethod, setSignupMethod] = useState<SignupMethod>('phone');
+  const [signupMethod, setSignupMethod] = useState<SignupMethod>(() => initialAuthMethod(window.location.search));
   const [countryCode, setCountryCode] = useState('+226');
   const [formData, setFormData] = useState({
     name: '',
@@ -386,41 +388,18 @@ export default function SignUp() {
           </div>
         </div>
 
-        {/* Method toggle */}
-        <div>
-          <p className={labelClass}>Méthode d'inscription</p>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-cream rounded-xl2 border border-line">
-            <button
-              type="button"
-              onClick={() => switchMethod('phone')}
-              className={`flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[13px] font-bold transition-all ${
-                signupMethod === 'phone'
-                  ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                  : 'text-ink-mute hover:text-ink'
-              }`}
-            >
-              <Phone className="h-4 w-4" />
-              Téléphone
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMethod('email')}
-              className={`flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[13px] font-bold transition-all ${
-                signupMethod === 'email'
-                  ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                  : 'text-ink-mute hover:text-ink'
-              }`}
-            >
-              <Mail className="h-4 w-4" />
-              Email
-            </button>
-          </div>
-        </div>
+        <AuthMethodSwitch
+          value={signupMethod}
+          onChange={switchMethod}
+          idPrefix="signup"
+          label="Méthode d'inscription"
+          disabled={isLoading}
+        />
 
         {/* Email or Phone input */}
-        <div>
+        <div {...authPanelProps('signup', signupMethod)}>
           <label className={labelClass}>
-            {signupMethod === 'email' ? 'Adresse email' : 'Numéro de téléphone'}
+            {signupMethod === 'email' ? 'Adresse e-mail' : 'Numéro de téléphone'}
           </label>
           {signupMethod === 'phone' ? (
             <div className="flex">
