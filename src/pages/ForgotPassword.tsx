@@ -19,6 +19,8 @@ import { authService } from '../services/authService';
 import { isValidPhone, getPhoneInfo } from '../utils/phoneValidation';
 import CountryCodeSelector from '../components/CountryCodeSelector';
 import AuthShell from '../components/auth/AuthShell';
+import AuthMethodSwitch from '../components/auth/AuthMethodSwitch';
+import { authPanelProps, initialAuthMethod } from '../utils/authMethod';
 import toast from 'react-hot-toast';
 import PageSEO from '../components/SEO/PageSEO';
 
@@ -32,7 +34,7 @@ const inputBase =
 
 export default function ForgotPassword() {
   const [step, setStep] = useState<ResetStep>('input');
-  const [resetMethod, setResetMethod] = useState<ResetMethod>('phone');
+  const [resetMethod, setResetMethod] = useState<ResetMethod>(() => initialAuthMethod(window.location.search));
   const [countryCode, setCountryCode] = useState('+226');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -459,41 +461,18 @@ export default function ForgotPassword() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Method toggle */}
-        <div>
-          <p className={labelClass}>Méthode de récupération</p>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-cream rounded-xl2 border border-line">
-            <button
-              type="button"
-              onClick={() => switchMethod('phone')}
-              className={`flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[13px] font-bold transition-all ${
-                resetMethod === 'phone'
-                  ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                  : 'text-ink-mute hover:text-ink'
-              }`}
-            >
-              <Phone className="h-4 w-4" />
-              Téléphone
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMethod('email')}
-              className={`flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-[13px] font-bold transition-all ${
-                resetMethod === 'email'
-                  ? 'bg-paper text-brand shadow-card ring-1 ring-line'
-                  : 'text-ink-mute hover:text-ink'
-              }`}
-            >
-              <Mail className="h-4 w-4" />
-              Email
-            </button>
-          </div>
-        </div>
+        <AuthMethodSwitch
+          value={resetMethod}
+          onChange={switchMethod}
+          idPrefix="forgot"
+          label="Méthode de récupération"
+          disabled={isLoading || isSendingOTP}
+        />
 
         {/* Email or Phone input */}
-        <div>
+        <div {...authPanelProps('forgot', resetMethod)}>
           <label className={labelClass}>
-            {resetMethod === 'phone' ? 'Numéro de téléphone' : 'Adresse email'}
+            {resetMethod === 'phone' ? 'Numéro de téléphone' : 'Adresse e-mail'}
           </label>
           {resetMethod === 'phone' ? (
             <div className="flex">
