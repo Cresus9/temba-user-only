@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo } from 'react';
 import { WarningCircle } from '@phosphor-icons/react';
+import { captureException } from '../lib/monitoring';
 
 interface Props {
   children: React.ReactNode;
@@ -22,6 +23,10 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught error:', error, errorInfo);
+    captureException(error, {
+      source: 'error_boundary',
+      component_stack: errorInfo.componentStack ?? undefined,
+    });
   }
 
   public render() {

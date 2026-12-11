@@ -14,6 +14,10 @@ import './index.css';
 
 // Initialize Supabase client
 import './lib/supabase-client';
+import { initMonitoring } from './lib/monitoring';
+
+// Crash reporting (no-op unless VITE_POSTHOG_KEY is set).
+initMonitoring();
 
 // Import test utilities in development
 if (import.meta.env.DEV) {
