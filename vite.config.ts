@@ -5,6 +5,10 @@ import react from '@vitejs/plugin-react';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+// Release id attached to crash reports (Netlify sets COMMIT_REF at build).
+const appRelease =
+  process.env.COMMIT_REF || process.env.npm_package_version || 'dev';
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -40,6 +44,7 @@ export default defineConfig({
     include: ['react', 'react-dom', 'react-router-dom', 'chart.js', 'leaflet', '@supabase/supabase-js', 'three']
   },
   define: {
+    __APP_RELEASE__: JSON.stringify(appRelease),
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV)
   },
   esbuild: {

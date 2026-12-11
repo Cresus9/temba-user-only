@@ -3,7 +3,12 @@
 interface ImportMetaEnv {
   readonly VITE_API_URL: string
   readonly VITE_ENVIRONMENT: string
+  readonly VITE_POSTHOG_KEY?: string
+  readonly VITE_POSTHOG_HOST?: string
 }
+
+/** Build id for crash reports: Netlify COMMIT_REF, else package version. */
+declare const __APP_RELEASE__: string;
 
 interface ImportMeta {
   readonly env: ImportMetaEnv
