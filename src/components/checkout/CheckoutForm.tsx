@@ -19,12 +19,17 @@ import { formatCheckoutPrice } from '../../utils/formatters';
 import { persistGuestWallet, realGuestEmail, resolveGuestEmail, resolveGuestName } from '../../services/guestTicketService';
 import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
-import { LockSimple } from '@phosphor-icons/react';
+import { LockSimple, WarningCircle, WhatsappLogo, CopySimple, PhoneCall } from '@phosphor-icons/react';
+import { sanitizeOtp, extractOtp, otpValidationMessage, orangeUssdCode, describeMobileMoneyError, type MobileMoneyError } from '../../utils/orangeMoneyOtp';
+import { trackCheckoutEvent } from '../../lib/checkoutAnalytics';
 import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 
 const DEFAULT_DIAL_CODE = '+226';
+
+/** Temba support line on WhatsApp (same link as the footer and the Support page). */
+const SUPPORT_WHATSAPP = 'https://wa.me/22674750815';
 
 /** Combine selected dial code + local digits. Defaults to Burkina (+226). */
 function toInternationalPhone(raw: string, countryCode: string = DEFAULT_DIAL_CODE): string {
@@ -84,6 +89,8 @@ export default function CheckoutForm({
   const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<MobileMoneyError | null>(null);
   const [savedMethods, setSavedMethods] = useState<SavedPaymentMethod[]>([]);
   const [selectedSavedMethod, setSelectedSavedMethod] = useState<string | null>(null);
   const [useNewMethod, setUseNewMethod] = useState(false);
@@ -177,6 +184,11 @@ export default function CheckoutForm({
       contentIds: Object.entries(tickets).filter(([, qty]) => Number(qty) > 0).map(([id]) => id),
     });
     checkoutTracked.current = true;
+    trackCheckoutEvent('checkout_started', {
+      event_id: eventId,
+      amount: Math.round(subtotal + addonTotal),
+      currency: currency || 'XOF',
+    });
   }, [pricesReady, eventId, subtotal, addonTotal, currency, tickets]);
 
   // Format account display for better presentation
@@ -450,19 +462,13 @@ export default function CheckoutForm({
         return false;
       }
       console.log('✅ [VALIDATE] Phone format valid');
-      // Check if pre-authorization code field is visible and required
-      const preAuthField = document.getElementById('pre-auth-field');
-      if (preAuthField && !preAuthField.classList.contains('hidden')) {
-        // Field is visible, so it's required
-        const otpInput = preAuthField.querySelector('input') as HTMLInputElement | null;
-        if (!formData.preAuthorisationCode || formData.preAuthorisationCode.trim().length === 0) {
-          otpInput?.focus();
-          return false;
-        }
-        // Validate OTP format (should be numeric, 4-10 digits)
-        const otpRegex = /^[0-9]{4,10}$/;
-        if (!otpRegex.test(formData.preAuthorisationCode.trim())) {
-          otpInput?.focus();
+      // Orange Money needs the 6-digit code from *144*4*6*…# before anything is sent.
+      if (formData.provider === 'orange') {
+        const otpMessage = otpValidationMessage(formData.preAuthorisationCode);
+        if (otpMessage) {
+          setOtpError(otpMessage);
+          trackCheckoutEvent('payment_otp_invalid', { provider: 'orange', reason: formData.preAuthorisationCode ? 'wrong_length' : 'empty' });
+          focusField('checkout-otp');
           return false;
         }
       }
@@ -551,6 +557,17 @@ export default function CheckoutForm({
     }
     
     console.log('✅ [FORM] Validation passed, starting payment...');
+
+    setPayError(null);
+    setOtpError(null);
+    const trackedProvider = paymentMethod === 'mobile_money' ? (formData.provider || 'mobile_money') : 'card';
+    trackCheckoutEvent('payment_submitted', {
+      event_id: eventId,
+      method: paymentMethod,
+      provider: trackedProvider,
+      amount: Math.round(grandTotal),
+      currency: currency || 'XOF',
+    });
 
     try {
       setIsProcessing(true);
@@ -801,16 +818,20 @@ export default function CheckoutForm({
 
       // ⚠️ PRE_AUTH_REQUIRED: Show OTP field (fallback case)
       if (pawapayResponse.requires_pre_auth || pawapayResponse.error === 'PRE_AUTH_REQUIRED') {
-        // Show the pre-authorization code field
-        const preAuthField = document.getElementById('pre-auth-field');
-        if (preAuthField) {
-          preAuthField.classList.remove('hidden');
-          preAuthField.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        // The code is now asked before Payer, so this only happens for a saved Orange
+        // number (no code field) or a stale form. Open the form with the code field.
+        if (usingSavedMethod) {
+          setUseNewMethod(true);
+          setPaymentMethod('mobile_money');
+          setFormData(prev => ({ ...prev, provider: 'orange', preAuthorisationCode: '' }));
         }
-        
-        // Show helpful message with hint about auto-SMS
+        const needCode = describeMobileMoneyError({ code: 'PRE_AUTH_REQUIRED' }, { amount: grandTotal, provider: 'orange' });
+        setPayError(needCode);
+        setOtpError('Entrez le code à 6 chiffres reçu par SMS.');
+        trackCheckoutEvent('payment_failed', { provider: 'orange', error_code: 'PRE_AUTH_REQUIRED', error_kind: 'otp', stage: 'create_payment' });
         setIsProcessing(false);
-        return; // Don't proceed, wait for user to enter OTP and retry
+        window.setTimeout(() => focusField('checkout-otp'), 100);
+        return; // Wait for the buyer to enter the code and press Payer again
       }
 
       // ❌ ERROR: Payment creation failed
@@ -850,13 +871,37 @@ export default function CheckoutForm({
       return; // Exit after mobile money payment
     } catch (error: any) {
       console.error('Erreur de paiement:', error);
-      toast.error(error.message || 'Échec du traitement de la commande');
+      if (paymentMethod === 'mobile_money') {
+        // Keep everything the buyer typed: only the code is cleared when it was refused.
+        const friendly = describeMobileMoneyError(
+          { code: error?.code, message: error?.message },
+          { amount: grandTotal, provider: formData.provider },
+        );
+        setPayError(friendly);
+        trackCheckoutEvent('payment_failed', {
+          provider: formData.provider,
+          error_code: error?.code || 'UNKNOWN',
+          error_kind: friendly.kind,
+          stage: 'create_payment',
+          amount: Math.round(grandTotal),
+        });
+        if (friendly.kind === 'otp') {
+          setOtpError('Entrez un nouveau code à 6 chiffres.');
+          setFormData(prev => ({ ...prev, preAuthorisationCode: '' }));
+          window.setTimeout(() => focusField('checkout-otp'), 100);
+        } else {
+          window.setTimeout(() => document.querySelector('[data-testid="mm-pay-error"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+        }
+      } else {
+        trackCheckoutEvent('payment_failed', { method: 'card', error_code: error?.code || 'UNKNOWN', stage: 'create_payment' });
+        toast.error(error.message || 'Échec du traitement de la commande');
+      }
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const otpExampleAmount = Math.max(1, Math.round(grandTotal || 0));
+  const ussdCode = orangeUssdCode(grandTotal);
 
   // ═══════════════════════════════════════════════════════
   // 🎫 FREE ORDER UI - Show simplified confirmation for free tickets
@@ -949,6 +994,7 @@ export default function CheckoutForm({
   const missingForPay: string[] = [];
   if (paymentMethod === 'mobile_money' && !usingSavedMethod && !awaitingLogin) {
     if (!isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode))) missingForPay.push('votre numéro');
+    if (formData.provider === 'orange' && otpValidationMessage(formData.preAuthorisationCode)) missingForPay.push('votre code à 6 chiffres');
   }
   const missingHint = missingForPay.length ? `Il manque ${missingForPay.join(' et ')}` : null;
 
@@ -1205,7 +1251,7 @@ export default function CheckoutForm({
                 {/* Orange Money */}
                 <button
                   type="button"
-                  onClick={() => { setPaymentMethod('mobile_money'); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); }}
+                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'orange' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'orange'
                       ? 'border-brand bg-brand/5'
@@ -1227,7 +1273,7 @@ export default function CheckoutForm({
                 {/* Moov Money */}
                 <button
                   type="button"
-                  onClick={() => { setPaymentMethod('mobile_money'); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); }}
+                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'moov' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'moov'
                       ? 'border-brand bg-brand/5'
@@ -1258,7 +1304,7 @@ export default function CheckoutForm({
                 {/* Card */}
                 <button
                   type="button"
-                  onClick={() => setPaymentMethod('card')}
+                  onClick={() => { setPaymentMethod('card'); setOtpError(null); setPayError(null); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'card' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'card'
                       ? 'border-brand bg-brand-50/60'
@@ -1373,24 +1419,7 @@ export default function CheckoutForm({
                         ? 'Ce numéro paie et sert à retrouver vos billets.'
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
-                    {formData.provider === 'orange' ? (
-                      <>
-                        <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
-                          <summary className="cursor-pointer font-semibold text-brand">Comment ça se passe ?</summary>
-                          <div className="mt-2 rounded-xl border border-line bg-surf p-3 leading-relaxed">
-                            <p>1. Appuyez sur Payer.</p>
-                            <p>2. Si Orange vous le demande, composez <b className="font-mono">*144*4*6*{Math.round(grandTotal)}#</b>. Un code arrive par SMS.</p>
-                            <p>3. Entrez ce code ici. Vos billets s’affichent dès qu’il est confirmé.</p>
-                          </div>
-                        </details>
-                        <div className="mt-3 hidden md:block rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
-                          <p className="font-semibold text-ink">Comment ça se passe</p>
-                          <p className="mt-1">1. Appuyez sur Payer.</p>
-                          <p>2. Si Orange vous le demande, composez <b className="font-mono">*144*4*6*{Math.round(grandTotal)}#</b>. Un code arrive par SMS.</p>
-                          <p>3. Entrez ce code ici. Vos billets s’affichent dès qu’il est confirmé.</p>
-                        </div>
-                      </>
-                    ) : (
+                    {formData.provider !== 'orange' && (
                       <>
                         <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
                           <summary className="cursor-pointer font-semibold text-brand">Comment ça se passe ?</summary>
@@ -1406,58 +1435,154 @@ export default function CheckoutForm({
                     )}
                   </div>
 
-                  {/* Pre-authorization code — Orange Money only */}
+                  {/* Orange Money: the 6-digit code is asked up front, before Payer */}
                   {formData.provider === 'orange' && (
-                  <div className="hidden" id="pre-auth-field">
-                    <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                      Code d'autorisation (OTP) <span className="text-red-500">*</span>
+                  <div id="pre-auth-field" data-testid="orange-otp-step" className="rounded-xl border border-brand/25 bg-brand-50 p-4">
+                    <p className="text-[13px] font-bold text-ink">Pour payer avec Orange Money</p>
+                    <ol className="mt-3 space-y-3 text-[13px] leading-snug text-ink-2">
+                      <li className="flex gap-3">
+                        <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>1</span>
+                        <div className="min-w-0 flex-1">
+                          <p>Sur votre téléphone Orange, composez :</p>
+                          <div className="mt-1.5 flex items-stretch gap-1.5">
+                            <code
+                              data-testid="orange-ussd"
+                              className="flex-1 rounded-lg border border-line bg-paper px-3 py-2 text-center text-[17px] font-bold tracking-[0.04em] text-ink"
+                              style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
+                            >
+                              {ussdCode}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(ussdCode);
+                                  toast.success('Code copié');
+                                } catch {
+                                  /* clipboard unavailable: the code stays visible */
+                                }
+                              }}
+                              className="grid w-11 place-items-center rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand"
+                              aria-label="Copier le code à composer"
+                            >
+                              <CopySimple size={18} />
+                            </button>
+                            <a
+                              href={`tel:${encodeURIComponent(ussdCode)}`}
+                              className="grid w-11 place-items-center rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand"
+                              aria-label="Ouvrir le clavier du téléphone avec ce code"
+                            >
+                              <PhoneCall size={18} />
+                            </a>
+                          </div>
+                        </div>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>2</span>
+                        <p>Validez avec votre code secret Orange Money. Vous recevez un <b className="text-ink">code à 6 chiffres</b> par SMS.</p>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>3</span>
+                        <p>Saisissez ce code ci-dessous, puis appuyez sur Payer.</p>
+                      </li>
+                    </ol>
+                    <p className="mt-2 text-[11px] leading-relaxed text-ink-mute">
+                      Autre façon de faire : composez <span className="font-mono font-semibold">*144*4*6#</span>, puis entrez le montant et votre code secret.
+                    </p>
+
+                    <label htmlFor="checkout-otp" className="mt-4 block text-[12px] font-semibold text-ink">
+                      Code à 6 chiffres reçu par SMS
                     </label>
-                    <div className="mb-3 p-4 bg-brand-50 border border-brand/25 rounded-xl space-y-3">
-                      <p className="text-[13px] font-bold text-brand-800">
-                        Code d'autorisation requis pour valider le paiement
+                    <input
+                      id="checkout-otp"
+                      name="otp"
+                      type="text"
+                      value={formData.preAuthorisationCode}
+                      onChange={(e) => {
+                        const next = sanitizeOtp(e.target.value);
+                        setOtpError(null);
+                        setPayError(null);
+                        setFormData({ ...formData, preAuthorisationCode: next });
+                      }}
+                      onPaste={(e) => {
+                        const text = e.clipboardData?.getData('text') ?? '';
+                        e.preventDefault();
+                        setOtpError(null);
+                        setPayError(null);
+                        setFormData({ ...formData, preAuthorisationCode: extractOtp(text) });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          document.getElementById('checkout-pay')?.click();
+                        }
+                      }}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      autoComplete="one-time-code"
+                      enterKeyHint="go"
+                      placeholder="000000"
+                      aria-invalid={Boolean(otpError)}
+                      aria-describedby={otpError ? 'checkout-otp-error' : 'checkout-otp-help'}
+                      className={`mt-1.5 h-12 w-full rounded-lg bg-paper px-3.5 text-center text-[22px] font-bold tracking-[0.35em] text-ink placeholder:font-normal placeholder:tracking-[0.35em] placeholder:text-ink-mute/40 focus:outline-none transition-shadow tabular-nums ${
+                        otpError
+                          ? 'border-2 border-red-500 focus:ring-2 focus:ring-red-500/20'
+                          : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
+                      }`}
+                      style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
+                    />
+                    {otpError ? (
+                      <p id="checkout-otp-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{otpError}</p>
+                    ) : (
+                      <p id="checkout-otp-help" className="mt-1.5 text-[11px] text-ink-mute">
+                        Générez le code juste avant de payer, avec le montant exact de la commande.
                       </p>
-                      <div className="bg-paper p-3 rounded-lg border border-brand/20">
-                        <p className="text-[11px] text-brand-800 mb-2 font-medium uppercase tracking-[0.06em]">
-                          Composez ce code sur votre téléphone
-                        </p>
-                        <code
-                          className="block text-center text-[17px] font-bold text-ink bg-cream px-3 py-2 rounded border border-line tracking-[0.08em]"
-                          style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
-                        >
-                          *144*4*6*{Math.round(grandTotal)}#
-                        </code>
-                        <p className="text-[11px] text-ink-mute mt-2">
-                          Entrez le code OTP reçu par SMS ci-dessous.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={formData.preAuthorisationCode}
-                        onChange={(e) => setFormData({ ...formData, preAuthorisationCode: e.target.value })}
-                        className="flex-1 h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
-                        placeholder="Entrez le code OTP"
-                        maxLength={10}
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          document.getElementById('pre-auth-field')?.classList.add('hidden');
-                          setFormData({ ...formData, preAuthorisationCode: '' });
-                        }}
-                        className="px-3.5 text-[13px] font-medium text-ink-mute hover:text-ink border border-line rounded-lg hover:border-brand/40 hover:bg-cream transition-colors"
-                        title="Réessayer sans OTP"
-                      >
-                        Annuler
-                      </button>
-                    </div>
+                    )}
                   </div>
-                  )} {/* end Orange-only OTP block */}
+                  )} {/* end Orange OTP step */}
+
+                  {payError && (
+                    <div
+                      role="alert"
+                      data-testid="mm-pay-error"
+                      className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-[13px] leading-relaxed text-red-800"
+                    >
+                      <p className="flex items-start gap-2 font-semibold">
+                        <WarningCircle size={18} weight="fill" className="mt-0.5 flex-shrink-0" />
+                        <span>{payError.message}</span>
+                      </p>
+                      <a
+                        href={SUPPORT_WHATSAPP}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-red-800 underline"
+                      >
+                        <WhatsappLogo size={16} />
+                        Besoin d’aide ? Écrivez-nous sur WhatsApp
+                      </a>
+                    </div>
+                  )}
+
+                  {isProcessing && (
+                    <div role="status" data-testid="mm-processing" className="rounded-xl border border-line bg-surf p-3.5 text-[13px] leading-relaxed text-ink-2">
+                      <p className="font-semibold text-ink">Paiement en cours, ne fermez pas cette page.</p>
+                      <p className="mt-1">
+                        {formData.provider === 'orange'
+                          ? 'Nous envoyons votre code à Orange Money. Cela peut prendre quelques secondes.'
+                          : 'Gardez votre téléphone près de vous : validez avec votre code secret si Moov affiche une demande.'}
+                      </p>
+                      <a
+                        href={SUPPORT_WHATSAPP}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand"
+                      >
+                        <WhatsappLogo size={16} />
+                        Un souci ? WhatsApp Temba
+                      </a>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">

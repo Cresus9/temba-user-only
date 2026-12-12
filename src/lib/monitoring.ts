@@ -2,8 +2,9 @@
 //
 // Does nothing unless VITE_POSTHOG_KEY is set at build time: no SDK download,
 // no network. When it is set, only exceptions are sent (uncaught errors,
-// unhandled promise rejections and errors caught by ErrorBoundary). Pageviews,
-// click autocapture, session replay, surveys and heatmaps stay off.
+// unhandled promise rejections and errors caught by ErrorBoundary), plus the few
+// named checkout funnel events sent through captureEvent (see checkoutAnalytics.ts).
+// Pageviews, click autocapture, session replay, surveys and heatmaps stay off.
 //
 // VITE_POSTHOG_HOST must match the region of the PostHog project
 // (US: https://us.i.posthog.com, the Temba project; EU: https://eu.i.posthog.com).
@@ -85,4 +86,9 @@ export function initMonitoring(): void {
 
 export function captureException(error: unknown, properties?: Record<string, unknown>): void {
   withClient((posthog) => posthog.captureException(error, properties));
+}
+
+/** A named product event. Safe no-op when PostHog is not configured. */
+export function captureEvent(name: string, properties?: Record<string, unknown>): void {
+  withClient((posthog) => posthog.capture(name, properties));
 }

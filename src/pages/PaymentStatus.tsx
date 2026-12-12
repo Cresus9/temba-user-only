@@ -1,12 +1,31 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Copy, Loader2, Phone } from 'lucide-react';
+import { WhatsappLogo } from '@phosphor-icons/react';
+import { isValidOtp, sanitizeOtp } from '../utils/orangeMoneyOtp';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase-client';
 import { postEdgeFunctionAnon } from '../lib/payments/edge';
 import { waitForPawaPayPaymentTerminal } from '../lib/payments/pawapayWatcher';
 import { guestRedirectForOrder } from '../services/guestTicketService';
 import { consumeAttributionOnPaidOrder } from '../utils/referralStorage';
+
+/** Temba support line on WhatsApp (same link as the footer and the Support page). */
+const SUPPORT_WHATSAPP = 'https://wa.me/22674750815';
+
+function SupportLine({ label }: { label: string }) {
+  return (
+    <a
+      href={SUPPORT_WHATSAPP}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center justify-center gap-1.5 text-[12px] font-semibold text-brand"
+    >
+      <WhatsappLogo size={16} />
+      {label}
+    </a>
+  );
+}
 
 type Phase = 'waiting' | 'otp' | 'success' | 'failed';
 
@@ -214,18 +233,18 @@ export default function PaymentStatus() {
   const dialerHref = useMemo(() => `tel:${encodeURIComponent(ussdCode)}`, [ussdCode]);
 
   const handleOtpSubmit = async () => {
-    if (!paymentId || !otpCode.trim()) return;
+    if (!paymentId || !isValidOtp(otpCode)) return;
     try {
       setBusy(true);
       const verify = await postEdgeFunctionAnon<VerifyResult>('create-pawapay-payment', {
         payment_id: paymentId,
         order_id: orderId,
-        preAuthorisationCode: otpCode.trim(),
+        preAuthorisationCode: otpCode,
       });
       const st = String(verify.state || '').toLowerCase();
       if (verify.requires_pre_auth) {
         setPhase('otp');
-        setMessage(verify.message || 'Code OTP invalide, réessayez.');
+        setMessage(verify.message || 'Ce code n’a pas été accepté. Vérifiez votre code à 6 chiffres ou générez-en un nouveau, puis réessayez.');
         return;
       }
       if (st === 'completed' || st === 'succeeded') {
@@ -295,6 +314,7 @@ export default function PaymentStatus() {
               <p className="text-[11px] text-ink-mute/70">
                 Cette opération peut prendre jusqu'à 30 secondes.
               </p>
+              <SupportLine label="Un souci ? WhatsApp Temba" />
               <button
                 type="button"
                 onClick={goToTickets}
@@ -346,9 +366,10 @@ export default function PaymentStatus() {
 
               <input
                 value={otpCode}
-                onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                onChange={e => setOtpCode(sanitizeOtp(e.target.value))}
+                maxLength={6}
                 className="w-full h-11 rounded-lg border border-line bg-paper px-3 text-[14px] text-ink placeholder:text-ink-mute focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
-                placeholder="Entrez le code OTP"
+                placeholder="Code à 6 chiffres"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
@@ -356,7 +377,7 @@ export default function PaymentStatus() {
 
               <button
                 type="button"
-                disabled={busy || !otpCode}
+                disabled={busy || !isValidOtp(otpCode)}
                 onClick={handleOtpSubmit}
                 className="w-full h-11 rounded-lg bg-brand hover:bg-brand-700 text-paper text-[14px] font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -411,6 +432,7 @@ export default function PaymentStatus() {
               >
                 Réessayer le paiement
               </Link>
+              <SupportLine label="Besoin d’aide ? Écrivez-nous sur WhatsApp" />
             </div>
           </>
         )}

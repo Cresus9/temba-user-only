@@ -59,7 +59,18 @@ type PawaPayPreAuthResponse = {
 type PawaPayErrorResponse = {
   status: "ERROR";
   message: string;
+  error_code?: string;
 };
+
+/** Error from the payment call; `code` is the server error_code (e.g. INVALID_OTP_CODE) when there is one. */
+export class PawaPayRequestError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'PawaPayRequestError';
+    this.code = code;
+  }
+}
 
 type PawaPayApiResponse = PawaPaySuccessResponse | PawaPayPreAuthResponse | PawaPayErrorResponse;
 
@@ -124,13 +135,15 @@ class PawaPayService {
       if (!response.ok) {
         // The function answers { status: "ERROR", message } in French; show that, not raw JSON.
         let serverMessage: string | null = null;
+        let serverCode: string | undefined;
         try {
           const body = JSON.parse(responseText);
           serverMessage = typeof body?.message === 'string' ? body.message : typeof body?.error === 'string' ? body.error : null;
+          serverCode = typeof body?.error_code === 'string' ? body.error_code : undefined;
         } catch {
           serverMessage = null;
         }
-        throw new Error(serverMessage || `HTTP ${response.status}: ${responseText}`);
+        throw new PawaPayRequestError(serverMessage || `HTTP ${response.status}: ${responseText}`, serverCode);
       }
 
       let data: PawaPayApiResponse;
@@ -163,7 +176,7 @@ class PawaPayService {
         
         // ERROR response
         if (data.status === 'ERROR') {
-          throw new Error(data.message || 'Payment creation failed');
+          throw new PawaPayRequestError((data as PawaPayErrorResponse).message || 'Payment creation failed', (data as PawaPayErrorResponse).error_code);
         }
       }
 
