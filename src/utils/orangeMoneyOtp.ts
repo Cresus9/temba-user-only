@@ -58,6 +58,27 @@ const GENERIC =
 
 const ENGLISH_TECHNICAL = /^(failed|invalid|unexpected|no |http|error|typeerror|payment creation|payment_id|aucun id)/i;
 
+/** Raw pawaPay / provider English, e.g. « Payer not found », « User provided OTP does not exist. ». */
+const ENGLISH_PROVIDER =
+  /\b(payer|payee|not found|does not exist|provided|user|insufficient|balance|declined|cancell?ed|rejected|expired|timed? ?out|timeout|limit reached|unsupported|correspondent|unknown|internal server|bad request|unauthori[sz]ed|forbidden)\b/i;
+
+/** French function words: a message with one of these is treated as already French. */
+const FRENCH_WORDS =
+  /(^|[\s'’])(le|la|les|un|une|des|du|de|ce|cette|votre|vos|vous|nous|est|pas|pour|avec|puis|et|ou|sur|dans|réessayez|vérifiez|paiement|code|numéro|solde)(?=$|[\s.,!?:;'’])/i;
+
+/**
+ * True when a server message is English technical text that must not be shown
+ * to the buyer. Messages without French words that contain typical English
+ * provider words count as English.
+ */
+export function looksLikeEnglishError(message: string | null | undefined): boolean {
+  const m = String(message ?? '').trim();
+  if (!m) return false;
+  if (ENGLISH_TECHNICAL.test(m)) return true;
+  if (FRENCH_WORDS.test(m)) return false;
+  return ENGLISH_PROVIDER.test(m);
+}
+
 /**
  * Turn what the payment call threw into one French message and a kind.
  * `code` is the pawaPay / Temba error code when the server sent one.
@@ -89,14 +110,73 @@ export function describeMobileMoneyError(
       message: 'Un paiement est déjà en cours sur ce numéro. Attendez quelques minutes, puis réessayez.',
     };
   }
+  if (code === 'PAYMENT_NOT_APPROVED') {
+    if (/\b(otp|pre-?authori[sz]ation|does not exist|expired)\b/i.test(message)) {
+      return {
+        kind: 'otp',
+        message: 'Ce code n’a pas été accepté. Vérifiez votre code à 6 chiffres ou générez-en un nouveau, puis réessayez.',
+      };
+    }
+    return {
+      kind: 'generic',
+      message: 'Le paiement n’a pas été approuvé sur votre téléphone. Vérifiez votre code ou validez la demande, puis réessayez.',
+    };
+  }
   if (code === 'INVALID_PHONE_NUMBER' || code === 'PAYER_NOT_FOUND' || code === 'PROVIDER_MISMATCH') {
-    return { kind: 'phone', message: message || `Vérifiez votre numéro ${operator}, puis réessayez.` };
+    // Never pass the raw pawaPay text through (« Payer not found »).
+    const safe = message && !looksLikeEnglishError(message) ? message : `Vérifiez votre numéro ${operator}, puis réessayez.`;
+    return { kind: 'phone', message: safe };
   }
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
     return { kind: 'network', message: 'Connexion instable. Vérifiez votre réseau, puis réessayez : vos informations sont conservées.' };
   }
   // Codes the server already phrased in French (operator unavailable, limits…).
-  if (code && message && !ENGLISH_TECHNICAL.test(message)) return { kind: 'generic', message };
-  if (!code && message && !ENGLISH_TECHNICAL.test(message)) return { kind: 'generic', message };
+  if (message && !looksLikeEnglishError(message)) return { kind: 'generic', message };
   return { kind: 'generic', message: GENERIC };
+}
+
+const FAILED_FALLBACK = 'Le paiement n’a pas abouti. Vérifiez votre solde et votre code, puis réessayez.';
+
+/**
+ * Message for the payment status page when a pawaPay payment failed.
+ * verify-pawapay-payment sends a French reason. Older deployments send
+ * « Le paiement a échoué. » or English (« Payment failed »): map those from
+ * the failure code when we have one, otherwise use a French fallback.
+ */
+export function failedPaymentDisplayMessage(
+  message: string | null | undefined,
+  code?: string | null,
+): string {
+  const m = String(message ?? '').trim();
+  const c = String(code ?? '').toUpperCase();
+  const generic =
+    !m ||
+    /^(le paiement a échoué\.?|paiement échoué\.?|payment failed\.?)$/i.test(m) ||
+    looksLikeEnglishError(m);
+
+  if (generic) {
+    if (c === 'INVALID_OTP_CODE') {
+      return 'Ce code Orange Money est invalide ou expiré. Générez un nouveau code et réessayez.';
+    }
+    if (c === 'PAYMENT_NOT_APPROVED') {
+      return 'Le paiement n’a pas été approuvé sur votre téléphone. Vérifiez votre code ou validez la demande, puis réessayez.';
+    }
+    if (c === 'INSUFFICIENT_BALANCE') {
+      return 'Solde insuffisant sur votre compte Mobile Money. Rechargez votre compte puis réessayez.';
+    }
+    if (c === 'PAYER_LIMIT_REACHED' || c === 'DAILY_LIMIT_EXCEEDED' || c === 'WALLET_LIMIT_REACHED') {
+      return 'Plafond Mobile Money atteint pour cette transaction. Essayez un montant plus petit ou un autre moyen de paiement.';
+    }
+    if (c === 'PAYER_NOT_FOUND' || c === 'INVALID_PHONE_NUMBER' || c === 'UNSUPPORTED_CORRESPONDENT') {
+      return 'Ce numéro ne correspond pas à cet opérateur Mobile Money. Vérifiez le numéro ou changez d’opérateur.';
+    }
+    if (c === 'PAYMENT_EXPIRED' || c === 'EXPIRED' || c === 'TIMEOUT') {
+      return 'Le délai de confirmation a expiré. Relancez le paiement pour recevoir un nouveau code.';
+    }
+    if (c === 'CANCELLED' || c === 'USER_CANCELLED' || c === 'DECLINED') {
+      return 'Le paiement a été annulé. Vous pouvez réessayer quand vous voulez.';
+    }
+    return FAILED_FALLBACK;
+  }
+  return m;
 }

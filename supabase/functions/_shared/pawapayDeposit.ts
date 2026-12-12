@@ -108,18 +108,20 @@ export function frenchFailureMessage(code: string | null | undefined): string {
 }
 
 /** Status of GET /v2/deposits/{id}: { status: "FOUND", data: { status } } or { status: "NOT_FOUND" }. v1 returned an array. */
-export function readDepositStatus(apiBody: any): { found: boolean; status: string; failureCode: string | null } {
+export function readDepositStatus(
+  apiBody: any,
+): { found: boolean; status: string; failureCode: string | null; failureMessage: string | null } {
   if (Array.isArray(apiBody)) {
     const d = apiBody[0];
-    return { found: !!d, status: String(d?.status ?? "").toUpperCase(), failureCode: d?.failureReason?.failureCode ?? null };
+    return { found: !!d, status: String(d?.status ?? "").toUpperCase(), failureCode: d?.failureReason?.failureCode ?? null, failureMessage: d?.failureReason?.failureMessage ?? null };
   }
   const envelope = String(apiBody?.status ?? "").toUpperCase();
-  if (envelope === "NOT_FOUND") return { found: false, status: "NOT_FOUND", failureCode: null };
+  if (envelope === "NOT_FOUND") return { found: false, status: "NOT_FOUND", failureCode: null, failureMessage: null };
   if (envelope === "FOUND" || apiBody?.data) {
     const d = apiBody?.data ?? {};
-    return { found: true, status: String(d.status ?? "").toUpperCase(), failureCode: d.failureReason?.failureCode ?? null };
+    return { found: true, status: String(d.status ?? "").toUpperCase(), failureCode: d.failureReason?.failureCode ?? null, failureMessage: d.failureReason?.failureMessage ?? null };
   }
-  return { found: !!envelope, status: envelope, failureCode: apiBody?.failureReason?.failureCode ?? null };
+  return { found: !!envelope, status: envelope, failureCode: apiBody?.failureReason?.failureCode ?? null, failureMessage: apiBody?.failureReason?.failureMessage ?? null };
 }
 
 /** Final statuses only. IN_RECONCILIATION / PROCESSING / ACCEPTED are still in flight. */

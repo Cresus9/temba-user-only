@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Copy, Loader2, Phone } from 'lucide-react';
 import { WhatsappLogo } from '@phosphor-icons/react';
-import { isValidOtp, sanitizeOtp } from '../utils/orangeMoneyOtp';
+import { failedPaymentDisplayMessage, isValidOtp, sanitizeOtp } from '../utils/orangeMoneyOtp';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase-client';
 import { postEdgeFunctionAnon } from '../lib/payments/edge';
@@ -37,6 +37,7 @@ interface VerifyResult {
   requires_pre_auth?: boolean;
   message?: string;
   error_code?: string;
+  failure_code?: string | null;
 }
 
 export default function PaymentStatus() {
@@ -104,7 +105,8 @@ export default function PaymentStatus() {
           }
           if (state === 'failed') {
             setPhase('failed');
-            setMessage(result.message || 'Paiement échoué.');
+            // verify-pawapay-payment returns the French reason (e.g. invalid Orange Money code).
+            setMessage(failedPaymentDisplayMessage(result.message, result.error_code ?? result.failure_code));
             return;
           }
           if (state === 'completed' || state === 'succeeded') {
@@ -253,7 +255,7 @@ export default function PaymentStatus() {
       }
       if (st === 'failed') {
         setPhase('failed');
-        setMessage(verify.message || 'Paiement échoué.');
+        setMessage(failedPaymentDisplayMessage(verify.message, verify.error_code));
         return;
       }
       setPhase('waiting');

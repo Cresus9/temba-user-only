@@ -12,6 +12,7 @@ export interface PawaPayVerificationResponse {
   requires_pre_auth?: boolean;
   message?: string;
   error_code?: string;
+  failure_code?: string | null;
 }
 
 export interface WaitPawaPayOptions {
@@ -53,6 +54,16 @@ export async function waitForPawaPayPaymentTerminal(
 
   if (fastStatus && FAST_TERMINAL.has(fastStatus)) {
     const success = fastStatus === 'completed' || fastStatus === 'finalized' || fastStatus === 'succeeded';
+    if (!success) {
+      // Redis only knows « failed ». Ask verify-pawapay-payment for the French
+      // reason stored by the webhook, instead of a generic « Paiement échoué ».
+      try {
+        const verified = await verifyPawaPayPayment(paymentId, orderId);
+        if (String(verified.state).toLowerCase() === 'failed') return verified;
+      } catch {
+        /* fall back to the generic failure below */
+      }
+    }
     return {
       success,
       state: success ? 'completed' : 'failed',
