@@ -6,6 +6,12 @@ import {
   applyPawaPayProviderStatus,
   pawaPaySyncToVerifyJsonBody,
 } from "../_shared/pawapayPaymentSync.ts";
+import {
+  formatPawaPayFailureFrench,
+  readPawaPayDepositFailure,
+  readStoredPawaPayFailure,
+  withStoredPawaPayFailure,
+} from "../_shared/pawapayFailureReason.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -158,10 +164,15 @@ Deno.serve(async (req) => {
     }
 
     if (dbStatus === "failed") {
+      // The webhook (or an earlier poll) stored why pawaPay refused it in
+      // payments.ipn_data.failure. Answer with the matching French reason.
+      const stored = readStoredPawaPayFailure(payment.ipn_data);
       return jsonBody({
         success: false,
         state: "failed",
-        message: "Le paiement a échoué.",
+        message: formatPawaPayFailureFrench(stored.failureCode, stored.failureMessage),
+        error_code: stored.failureCode,
+        failure_code: stored.failureCode,
         provider: "pawapay",
         payment_id: paymentId,
         order_id: orderId,
@@ -249,6 +260,42 @@ Deno.serve(async (req) => {
       if (sync.ok && sync.state === "succeeded" && sync.order_id && !payment.metadata?.ticket_email_sent_at) {
         triggerTicketEmail(paymentId);
       }
+      // This poll saw the deposit fail before the webhook recorded it: keep the
+      // reason in ipn_data.failure (merged, no schema change) and answer in French.
+      if (!sync.ok && sync.state === "failed") {
+        const polled = readPawaPayDepositFailure(d);
+        const stored = readStoredPawaPayFailure(payment.ipn_data);
+        const failure = {
+          failureCode: stored.failureCode ?? polled.failureCode,
+          failureMessage: stored.failureMessage ?? polled.failureMessage,
+        };
+        if (!stored.failureCode && (polled.failureCode || polled.failureMessage)) {
+          try {
+            const { data: fresh } = await supabase
+              .from("payments")
+              .select("ipn_data")
+              .eq("id", paymentId)
+              .maybeSingle();
+            const nextIpn = withStoredPawaPayFailure(fresh?.ipn_data ?? payment.ipn_data, polled, "verify", providerStatus);
+            const { error: ipnErr } = await supabase
+              .from("payments")
+              .update({ ipn_data: nextIpn })
+              .eq("id", paymentId)
+              .eq("status", "failed");
+            if (ipnErr) console.warn("verify-pawapay-payment: could not store failure reason", ipnErr.message);
+          } catch (storeErr) {
+            console.warn("verify-pawapay-payment: could not store failure reason", storeErr);
+          }
+        }
+        const body = pawaPaySyncToVerifyJsonBody(sync, "pawapay");
+        return jsonBody({
+          ...body,
+          message: formatPawaPayFailureFrench(failure.failureCode, failure.failureMessage),
+          error_code: failure.failureCode,
+          failure_code: failure.failureCode,
+        });
+      }
+
       return jsonBody(pawaPaySyncToVerifyJsonBody(sync, "pawapay"));
     } catch (error: any) {
       console.error("pawaPay verification error:", error);

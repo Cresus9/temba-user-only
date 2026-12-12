@@ -25,6 +25,7 @@ import {
 } from "../_shared/upstash.ts";
 import { stampTicketVisitDates } from "../_shared/ticketLines.ts";
 import { isFinalDepositStatus, readDepositStatus } from "../_shared/pawapayDeposit.ts";
+import { withStoredPawaPayFailure } from "../_shared/pawapayFailureReason.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -105,9 +106,9 @@ Deno.serve(async (req) => {
     const apiBody = await apiRes.json();
     // v2 wraps the deposit: { status: "FOUND", data: { status: "COMPLETED" } }.
     // Reading the top-level status gave "FOUND", so this safety net never closed anything.
-    const { found, status: apiStatus, failureCode } = readDepositStatus(apiBody);
+    const { found, status: apiStatus, failureCode, failureMessage } = readDepositStatus(apiBody);
 
-    console.log("[check-pawapay-status] PawaPay status:", { found, apiStatus, failureCode });
+    console.log("[check-pawapay-status] PawaPay status:", { found, apiStatus, failureCode, failureMessage });
 
     // ACCEPTED / PROCESSING / IN_RECONCILIATION are not final: retry later.
     if (!isFinalDepositStatus(apiStatus)) {
@@ -130,7 +131,7 @@ Deno.serve(async (req) => {
     if (normalized === "failed") {
       paymentQuery = paymentQuery.not("status", "in", "(completed,COMPLETED,paid,PAID)");
     }
-    const { data: updatedPayments, error: paymentUpdateErr } = await paymentQuery.select("id, order_id");
+    const { data: updatedPayments, error: paymentUpdateErr } = await paymentQuery.select("id, order_id, ipn_data");
     if (paymentUpdateErr) {
       console.error("[check-pawapay-status] payment update failed", paymentUpdateErr.message);
       return json({ error: paymentUpdateErr.message }, 500);
@@ -145,6 +146,29 @@ Deno.serve(async (req) => {
     await redisSet(statusKey, normalized, PAYMENT_STATUS_TTL);
 
     if (normalized === "failed") {
+      // Keep why pawaPay refused it (payments.ipn_data.failure), like pawapay-webhook,
+      // so verify-pawapay-payment can show the buyer the exact French reason.
+      // Best effort: never blocks closing the payment. Skipped if a failure is already stored.
+      try {
+        const currentIpn = updatedPayments?.[0]?.ipn_data;
+        const nextIpn = withStoredPawaPayFailure(
+          currentIpn,
+          { failureCode: failureCode ?? null, failureMessage: failureMessage ?? null },
+          "check-pawapay-status",
+          apiStatus,
+        );
+        if (nextIpn !== currentIpn) {
+          const { error: ipnErr } = await supabase
+            .from("payments")
+            .update({ ipn_data: nextIpn })
+            .eq("id", payment_id)
+            .eq("status", "failed");
+          if (ipnErr) console.warn("[check-pawapay-status] could not store failure reason", ipnErr.message);
+        }
+      } catch (storeErr) {
+        console.warn("[check-pawapay-status] could not store failure reason", storeErr);
+      }
+
       const orderId = updatedPayments?.[0]?.order_id;
       if (orderId) {
         const { data: cancelled, error: orderErr } = await supabase

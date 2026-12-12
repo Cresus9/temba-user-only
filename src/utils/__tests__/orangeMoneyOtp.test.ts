@@ -6,6 +6,7 @@ import {
   otpValidationMessage,
   orangeUssdCode,
   describeMobileMoneyError,
+  failedPaymentDisplayMessage,
 } from '../orangeMoneyOtp';
 
 describe('Orange Money OTP input', () => {
@@ -89,5 +90,51 @@ describe('describeMobileMoneyError', () => {
     for (const code of ['INVALID_OTP_CODE', 'INSUFFICIENT_BALANCE', 'PAYMENT_IN_PROGRESS', 'X']) {
       expect(describeMobileMoneyError({ code }, ctx).message).not.toMatch(/gratuit/i);
     }
+  });
+});
+
+describe('English pawaPay errors never reach the buyer', () => {
+  const ctx = { amount: 1000, provider: 'orange' };
+
+  it('PAYER_NOT_FOUND with raw « Payer not found » shows French', () => {
+    const e = describeMobileMoneyError({ code: 'PAYER_NOT_FOUND', message: 'Payer not found' }, ctx);
+    expect(e.kind).toBe('phone');
+    expect(e.message).not.toMatch(/payer not found/i);
+    expect(e.message).toContain('Vérifiez votre numéro Orange Money');
+  });
+
+  it('an uncoded English provider message falls back to French', () => {
+    expect(describeMobileMoneyError({ message: 'Payer not found' }, ctx).message).toMatch(/Vos informations sont conservées/);
+    expect(describeMobileMoneyError({ code: 'OTHER_CODE', message: 'Provider declined the request' }, ctx).message).toMatch(/Vos informations sont conservées/);
+  });
+
+  it('keeps French server messages', () => {
+    const fr = 'Cet opérateur n’est pas disponible pour ce paiement.';
+    expect(describeMobileMoneyError({ code: 'INVALID_PROVIDER', message: fr }, ctx).message).toBe(fr);
+    expect(describeMobileMoneyError({ code: 'PAYER_NOT_FOUND', message: 'Ce numéro n’a pas de compte chez cet opérateur.' }, ctx).message).toContain('pas de compte');
+  });
+
+  it('PAYMENT_NOT_APPROVED with the OTP text is explained as a bad code', () => {
+    const e = describeMobileMoneyError({ code: 'PAYMENT_NOT_APPROVED', message: 'User provided OTP does not exist.' }, ctx);
+    expect(e.message).not.toMatch(/does not exist/i);
+    expect(e.message).toMatch(/code/);
+  });
+});
+
+describe('failedPaymentDisplayMessage', () => {
+  it('shows the French reason returned by verify-pawapay-payment', () => {
+    const reason = 'Ce code Orange Money est invalide ou expiré. Générez un nouveau code et réessayez.';
+    expect(failedPaymentDisplayMessage(reason, 'PAYMENT_NOT_APPROVED')).toBe(reason);
+  });
+
+  it('replaces the old generic message using the failure code', () => {
+    expect(failedPaymentDisplayMessage('Le paiement a échoué.', 'INVALID_OTP_CODE')).toContain('invalide ou expiré');
+    expect(failedPaymentDisplayMessage('Paiement échoué', 'INSUFFICIENT_BALANCE')).toContain('Solde insuffisant');
+  });
+
+  it('never shows raw English or an empty message', () => {
+    expect(failedPaymentDisplayMessage('Payment failed', null)).toMatch(/n’a pas abouti/);
+    expect(failedPaymentDisplayMessage('User provided OTP does not exist.', null)).toMatch(/n’a pas abouti/);
+    expect(failedPaymentDisplayMessage(undefined, undefined)).toMatch(/n’a pas abouti/);
   });
 });
