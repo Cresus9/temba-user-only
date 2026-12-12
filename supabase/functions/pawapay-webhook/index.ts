@@ -497,13 +497,25 @@ async function handleFailedPayment(
 ) {
   console.log("❌ Processing failed payment:", payment.id);
 
+  // Keep why pawaPay refused it (payments.ipn_data is jsonb): failureCode / failureMessage
+  // of the callback, next to anything already stored (e.g. the initiation rejection).
+  const failureInfo = {
+    source: "webhook",
+    status: payload.status ?? payload.event ?? null,
+    failureCode: payload.failureReason?.failureCode ?? null,
+    failureMessage: payload.failureReason?.failureMessage ?? null,
+    at: new Date().toISOString(),
+  };
+  const previousIpn = payment.ipn_data && typeof payment.ipn_data === "object" ? payment.ipn_data : {};
+
   // A late FAILED/REJECTED must not undo a payment that already completed.
   const { data: failedRows, error: paymentError } = await supabase
     .from("payments")
     .update({
       status: "failed",
       failed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
+      ipn_data: { ...previousIpn, failure: failureInfo },
     })
     .eq("id", payment.id)
     .not("status", "in", "(completed,COMPLETED,paid,PAID)")

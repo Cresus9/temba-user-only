@@ -98,6 +98,7 @@ const FR_FAILURES: Record<string, string> = {
   INVALID_CURRENCY: "Devise non acceptée par l'opérateur.",
   PAYMENT_IN_PROGRESS: "Un autre paiement est déjà en cours sur ce numéro. Attendez quelques minutes puis réessayez.",
   INSUFFICIENT_BALANCE: "Solde insuffisant sur votre compte Mobile Money.",
+  INVALID_OTP_CODE: "Ce code n'a pas été accepté. Vérifiez votre code à 6 chiffres ou générez-en un nouveau avec *144*4*6*MONTANT#, puis réessayez.",
   PAYMENT_NOT_APPROVED: "Le paiement n'a pas été validé sur le téléphone.",
   WALLET_LIMIT_REACHED: "Votre compte Mobile Money a atteint sa limite.",
 };

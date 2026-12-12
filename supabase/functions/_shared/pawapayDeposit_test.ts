@@ -69,6 +69,12 @@ Deno.test("classifyInitiation treats REJECTED as a failure, ACCEPTED as pending"
   assertEquals(classifyInitiation(false, { failureReason: { failureCode: "DEPOSITS_NOT_ALLOWED" } }).kind, "rejected");
 });
 
+Deno.test("frenchFailureMessage explains INVALID_OTP_CODE (Orange Money 6-digit code)", () => {
+  const msg = frenchFailureMessage("INVALID_OTP_CODE");
+  if (!msg.includes("6 chiffres") || !msg.includes("*144*4*6*")) throw new Error("OTP message missing the 6 digits / USSD hint: " + msg);
+  if (frenchFailureMessage("SOMETHING_NEW") === msg) throw new Error("unknown codes must keep the generic message");
+});
+
 Deno.test("readDepositStatus reads the v2 envelope", () => {
   assertEquals(readDepositStatus({ status: "FOUND", data: { status: "COMPLETED" } }).status, "COMPLETED");
   assertEquals(readDepositStatus({ status: "FOUND", data: { status: "IN_RECONCILIATION" } }).status, "IN_RECONCILIATION");
