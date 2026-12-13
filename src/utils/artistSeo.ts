@@ -1,5 +1,5 @@
 import { shortPlace } from './eventGeo';
-import { clampMetaDescription } from '../../netlify/edge-functions/lib/eventSeo';
+import { artistPageTitle, clampMetaDescription } from '../../netlify/edge-functions/lib/eventSeo';
 
 export type ArtistSocial = {
   instagram?: string;
@@ -84,14 +84,15 @@ function placeLabel(city?: string | null, location?: string | null) {
 }
 
 /**
- * Artist page title. "concert à …" only when the artist has a real upcoming
- * show (place taken from that show); otherwise "… — artiste, dates et billets".
+ * Artist page title. "concert à …, billets" only when the artist has a real
+ * upcoming show (place taken from that show); otherwise
+ * "… : biographie, concerts et actualités" (same wording as the crawler HTML).
  */
 export function artistSeoTitle(
   name: string,
   opts?: { nextCity?: string | null; nextLocation?: string | null; hasUpcoming?: boolean }
 ) {
-  if (!opts?.hasUpcoming) return `${name} — artiste, dates et billets`;
+  if (!opts?.hasUpcoming) return artistPageTitle(name, null);
   const place = placeLabel(opts.nextCity, opts.nextLocation);
   if (place) return `${name} — concert à ${place}, billets`;
   return `${name} — concert et billets`;

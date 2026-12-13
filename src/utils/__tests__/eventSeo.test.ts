@@ -51,7 +51,7 @@ describe('eventSeo', () => {
   });
 
   it('drops "concert à" when the artist has no upcoming show', () => {
-    expect(artistPageTitle('Floby', null)).toBe('Floby — artiste, dates et billets');
+    expect(artistPageTitle('Floby', null)).toBe('Floby : biographie, concerts et actualités');
     expect(artistPageTitle('Floby', { city: 'Ouagadougou' })).toBe('Floby — concert à Ouagadougou, billets');
   });
 });

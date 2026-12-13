@@ -118,8 +118,15 @@ function VenueBody({ venue, others }: { venue: VenueGroup; others: VenueGroup[] 
   return (
     <DirectoryPage>
       <PageSEO
-        title={venueSeoTitle(venue.name, venue.city)}
-        description={venueMetaDescription({ name: venue.name, city: venue.city, nextShow: next ? { id: next.event.id, title: next.event.title, date: next.span.min, slug: next.event.slug, is_permanent: next.permanent } : null })}
+        title={venueSeoTitle(venue.name, venue.city, Boolean(next))}
+        description={venueMetaDescription({
+          name: venue.name,
+          city: venue.city,
+          nextShow: next ? { id: next.event.id, title: next.event.title, date: next.span.min, slug: next.event.slug, is_permanent: next.permanent } : null,
+          lastShow: !next && venue.past[0]
+            ? { id: venue.past[0].event.id, title: venue.past[0].event.title, date: venue.past[0].span.max || venue.past[0].event.date, slug: venue.past[0].event.slug, is_permanent: venue.past[0].permanent }
+            : null,
+        })}
         canonicalUrl={pageUrl}
         ogType="place"
         ogImage={next?.event.image_url}

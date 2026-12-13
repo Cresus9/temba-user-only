@@ -1,3 +1,5 @@
+import { clampMetaDescription, venueNoUpcomingDescription, venuePageTitle } from '../../netlify/edge-functions/lib/eventSeo';
+
 export type VenueSeoShow = {
   id: string;
   title: string;
@@ -10,9 +12,12 @@ export function venueCanonicalUrl(slug: string) {
   return `https://tembas.com/venues/${slug}`;
 }
 
-export function venueSeoTitle(name: string, city?: string | null) {
-  const loc = city ? ` à ${city}` : '';
-  return `${name}${loc} — événements et billets | Temba`;
+/**
+ * Page title without "| Temba" (PageSEO adds it). "événements et billets" only
+ * when the venue has an upcoming date; otherwise "concerts, soirées et billets à …".
+ */
+export function venueSeoTitle(name: string, city?: string | null, hasUpcoming = false) {
+  return venuePageTitle(name, city, hasUpcoming);
 }
 
 export function venueMetaDescription(opts: {
@@ -20,6 +25,8 @@ export function venueMetaDescription(opts: {
   city?: string | null;
   description?: string | null;
   nextShow?: VenueSeoShow | null;
+  /** Most recent past event at this venue, used when there is no upcoming date. */
+  lastShow?: VenueSeoShow | null;
 }) {
   const next = opts.nextShow;
   if (next?.title) {
@@ -28,15 +35,16 @@ export function venueMetaDescription(opts: {
       : next.date
         ? `prochaine date : ${next.title}`
         : next.title;
-    return `Événements à ${opts.name}${opts.city ? `, ${opts.city}` : ''}. ${when}. Billets en FCFA sur Temba (Orange Money, Moov, carte).`;
+    return clampMetaDescription(`Événements à ${opts.name}${opts.city ? `, ${opts.city}` : ''}. ${when}. Billets en FCFA sur Temba (Orange Money, Moov, carte).`);
   }
+  if (opts.lastShow?.title) return venueNoUpcomingDescription(opts.name, opts.city, opts.lastShow);
   const bio = opts.description?.replace(/\s+/g, ' ').trim();
   if (bio && bio.length > 40) {
     const cut = bio.slice(0, 155);
     const sp = cut.lastIndexOf(' ');
     return `${(sp > 80 ? cut.slice(0, sp) : cut).trim()}…`;
   }
-  return `Événements à ${opts.name}${opts.city ? ` (${opts.city})` : ''} — billets en FCFA sur Temba.`;
+  return venueNoUpcomingDescription(opts.name, opts.city, null);
 }
 
 export function venueFaqItems(opts: {
