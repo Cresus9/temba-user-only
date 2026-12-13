@@ -8,7 +8,7 @@ import {
   toAbsoluteHttps,
 } from "./lib/eventOgShare.ts";
 import { buildEventJsonLd, formatFcfa, realPrice, stripTags } from "./lib/eventJsonLd.ts";
-import { artistPageTitle, eventSeoTitle, frDayRange, splitArtistShows } from "./lib/eventSeo.ts";
+import { META_DESCRIPTION_MAX, artistPageTitle, clampMetaDescription, eventSeoTitle, frDayRange, splitArtistShows } from "./lib/eventSeo.ts";
 import { buildVenueIndex, type VenueRowLite } from "./lib/venueIndex.ts";
 import { LANDING_PAGES, landingByPath, isConcertCategory, selectLandingEvents, weekendRange } from "./lib/landingPages.ts";
 
@@ -328,18 +328,15 @@ function artistSameAs(social: Record<string, string> | null | undefined): string
   return Array.from(new Set(out));
 }
 
-function clampMeta(text: string, max = 158) {
-  const clean = stripHtml(text);
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const sp = cut.lastIndexOf(" ");
-  return `${(sp > 80 ? cut.slice(0, sp) : cut).trim()}…`;
+/** Meta description of at most 155 characters, cut on a word boundary. */
+function clampMeta(text: string, max = META_DESCRIPTION_MAX) {
+  return clampMetaDescription(stripHtml(text), max);
 }
 
 async function fetchEvent(param: string) {
   const key = decodeURIComponent(param);
   const select =
-    "id,slug,title,description,image_url,date,time,timezone,location,city,address,region,country_code,currency,price,is_permanent,status,venue_id,organizer_id,ticket_types(id,name,price,available,sales_enabled),event_dates(date,start_time,end_time,status)";
+    "id,slug,title,description,image_url,date,time,timezone,location,city,address,region,country_code,currency,price,is_permanent,status,venue_id,organizer_id,sales_start_date,published_date,created_at,ticket_types(id,name,price,available,sales_enabled),event_dates(date,start_time,end_time,status)";
   const isUuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       key
@@ -455,7 +452,10 @@ function layout(opts: {
   const title = escapeHtml(
     /temba/i.test(rawTitle) ? rawTitle : `${rawTitle} | Temba`
   );
+  // og:description and twitter keep the longer share text; the search-result
+  // <meta name="description"> stays within 155 characters on a word boundary.
   const description = escapeHtml(opts.description.slice(0, 220));
+  const metaDescription = escapeHtml(clampMetaDescription(opts.description));
   const url = escapeHtml(opts.url);
   const imageRaw = opts.image || TEMBA_OG_IMAGE;
   const image = escapeHtml(imageRaw);
@@ -483,7 +483,7 @@ function layout(opts: {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${title}</title>
-  <meta name="description" content="${description}" />
+  <meta name="description" content="${metaDescription}" />
   <meta name="robots" content="${robots}" />
   <link rel="canonical" href="${url}" />
   <link rel="icon" href="https://tembas.com/favicon.ico?v=4" sizes="48x48" />
@@ -1184,45 +1184,13 @@ export default async function handler(request: Request, context: Context) {
               },
             }
           : undefined,
-        performerIn: shows.length
-          ? shows.map((s) => ({
-              "@type": "MusicEvent",
-              name: s.title,
-              url: `https://tembas.com${eventPublicPath(s)}`,
-              startDate: s.first || undefined,
-              location: {
-                "@type": "Place",
-                name: s.city || s.location || "Afrique de l'Ouest",
-              },
-            }))
-          : undefined,
       },
     ];
-    const place = next?.city || artist.city || "Ouagadougou";
-    jsonLd.push({
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: [
-        {
-          "@type": "Question",
-          name: `Où acheter des billets pour ${name} ?`,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: `Sur Temba, fiche officielle ${name}. Seuls les concerts réellement mis en vente sur tembas.com sont listés.`,
-          },
-        },
-        {
-          "@type": "Question",
-          name: next ? `${name} en concert à ${place} ?` : `Prochain concert de ${name} ?`,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: next?.title
-              ? `Oui : « ${next.title} »${next.first ? ` le ${formatFrDate(next.first)}` : ""}. Billets sur Temba.`
-              : `${name} n’a pas de date à venir publiée sur Temba pour l’instant.`,
-          },
-        },
-      ],
-    });
+    // No performerIn and no FAQPage here. performerIn listed bare MusicEvent
+    // stubs (no offers, endDate, organizer, image…) that Google read as broken
+    // Event rich results; each show has full Event markup on its own page. The
+    // FAQ was thin, not shown on the page, and FAQ rich results are not shown
+    // for this kind of site.
     const showItem = (s: (typeof shows)[number]) => ({
       href: `https://tembas.com${eventPublicPath(s)}`,
       name: s.title,

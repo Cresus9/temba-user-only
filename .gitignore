@@ -34,3 +34,5 @@ yarn-error.log*
 
 # AWS
 .aws-credentials
+# Generated at build time by scripts/generate-sitemap.mjs (the live /sitemap.xml is the edge function)
+public/sitemap.xml

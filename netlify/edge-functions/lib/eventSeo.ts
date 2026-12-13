@@ -4,6 +4,25 @@
  * parsed from "YYYY-MM-DD" by hand (never new Date('YYYY-MM-DD')).
  */
 
+/** Google cuts longer meta descriptions in the results, often mid-sentence. */
+export const META_DESCRIPTION_MAX = 155;
+
+/**
+ * Plain-text meta description of at most `max` characters (the ellipsis
+ * included), cut on a word boundary. Markup and extra spaces are removed first.
+ */
+export function clampMetaDescription(text: unknown, max = META_DESCRIPTION_MAX): string {
+  const clean = String(text ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  const head = (sp > Math.floor(max / 2) ? cut.slice(0, sp) : cut).replace(/[\s,;:.!?\-–—(«]+$/u, "");
+  return `${head}…`;
+}
+
 const MONTHS_FR = [
   "janvier", "février", "mars", "avril", "mai", "juin",
   "juillet", "août", "septembre", "octobre", "novembre", "décembre",

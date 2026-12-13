@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { clampMetaDescription } from '../../../netlify/edge-functions/lib/eventSeo';
+
 type JsonLd = Record<string, unknown>;
 
 interface PageSEOProps {
@@ -108,7 +110,8 @@ export function PageSEO({
 
     document.title = resolvedTitle;
 
-    setMetaTag('name', 'description', resolvedDescription);
+    // Search-result snippet: at most 155 characters, cut on a word boundary.
+    setMetaTag('name', 'description', clampMetaDescription(resolvedDescription));
 
     // robots (noindex for private pages)
     if (robots) {
