@@ -25,21 +25,21 @@ describe('eventJsonLd', () => {
   });
 
   it('never marks a 0 or missing price as an offer', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       { ...base, price: 0, ticket_types: [{ name: 'Coming soon', price: 0, available: 0, sales_enabled: false }] },
       { url },
     );
     expect(ld.offers).toBeUndefined();
     expect(JSON.stringify(ld)).not.toMatch(/"price":0|gratuit|free/i);
-    const noTickets: any = buildEventJsonLd({ ...base, price: null, ticket_types: [] }, { url });
+    const noTickets = buildEventJsonLd({ ...base, price: null, ticket_types: [] }, { url });
     expect(noTickets.offers).toBeUndefined();
     // A price on the event row without any ticket tier cannot be bought: no offer either.
-    const priceOnly: any = buildEventJsonLd({ ...base, price: 5000, ticket_types: [] }, { url });
+    const priceOnly = buildEventJsonLd({ ...base, price: 5000, ticket_types: [] }, { url });
     expect(priceOnly.offers).toBeUndefined();
   });
 
   it('emits no offers at all while ticket sales are off', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       {
         ...base,
         sales_start_date: '2026-12-01',
@@ -56,7 +56,7 @@ describe('eventJsonLd', () => {
   });
 
   it('adds validFrom and a real availability to every offer', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       {
         ...base,
         sales_start_date: '2026-12-01',
@@ -86,16 +86,16 @@ describe('eventJsonLd', () => {
   });
 
   it('ends a single day without an end time on that same day, and never invents an organizer', () => {
-    const ld: any = buildEventJsonLd(base, { url, dates: [{ date: '2026-12-26', start_time: '20:00', status: 'ACTIVE' }] });
+    const ld = buildEventJsonLd(base, { url, dates: [{ date: '2026-12-26', start_time: '20:00', status: 'ACTIVE' }] });
     expect(ld.startDate).toBe('2026-12-26T20:00:00+00:00');
     expect(ld.endDate).toBe('2026-12-26');
-    const noDates: any = buildEventJsonLd(base, { url });
+    const noDates = buildEventJsonLd(base, { url });
     expect(noDates.endDate).toBe('2026-12-26');
     expect(noDates.organizer).toBeUndefined();
   });
 
   it('keeps only real prices and real organizer and venue', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       {
         ...base,
         ticket_types: [
@@ -114,7 +114,7 @@ describe('eventJsonLd', () => {
       },
     );
     // VVIP has sales off: no offer for it.
-    expect(ld.offers.map((o: any) => o.price)).toEqual([5000, 10000]);
+    expect((ld.offers as Record<string, unknown>[]).map((o) => o.price)).toEqual([5000, 10000]);
     expect(ld.offers[0].availability).toBe('https://schema.org/InStock');
     expect(ld.offers[1].availability).toBe('https://schema.org/SoldOut');
     expect(ld.organizer).toEqual({ '@type': 'Organization', name: 'Organisateur Réel' });
@@ -127,7 +127,7 @@ describe('eventJsonLd', () => {
   });
 
   it('marks permanent attractions as TouristAttraction, never as an Event', () => {
-    const ld: any = buildEventJsonLd({ ...base, is_permanent: true }, { url, dates: [{ date: '2026-12-01', status: 'ACTIVE' }] });
+    const ld = buildEventJsonLd({ ...base, is_permanent: true }, { url, dates: [{ date: '2026-12-01', status: 'ACTIVE' }] });
     expect(ld['@type']).toBe('TouristAttraction');
     expect(ld.organizer).toBeUndefined();
     expect(ld.startDate).toBeUndefined();
@@ -140,7 +140,7 @@ describe('eventJsonLd', () => {
   });
 
   it('lists performers with their artist page', () => {
-    const ld: any = buildEventJsonLd(base, { url, performers: [{ name: 'Alif Naaba', slug: 'alif-naaba' }] });
+    const ld = buildEventJsonLd(base, { url, performers: [{ name: 'Alif Naaba', slug: 'alif-naaba' }] });
     expect(ld.performer).toEqual([
       { '@type': 'Person', '@id': 'https://tembas.com/artists/alif-naaba', name: 'Alif Naaba', url: 'https://tembas.com/artists/alif-naaba' },
     ]);

@@ -43,19 +43,21 @@ const festaz = {
   ],
 };
 
-let events: any[] = [];
-let artists: any[] = [];
-let lineup: any[] = [];
+type Row = Record<string, string | number | boolean | null | undefined | object>;
+type Ld = Record<string, unknown>;
+let events: Row[] = [];
+let artists: Row[] = [];
+let lineup: Row[] = [];
 
 function mockSupabase() {
-  (globalThis as any).Deno = { env: { get: (k: string) => (k === 'SUPABASE_URL' ? 'https://example.supabase.co' : k === 'SUPABASE_ANON_KEY' ? 'anon' : undefined) } };
+  (globalThis as typeof globalThis & { Deno?: { env: { get: (k: string) => string | undefined } } }).Deno = { env: { get: (k: string) => (k === 'SUPABASE_URL' ? 'https://example.supabase.co' : k === 'SUPABASE_ANON_KEY' ? 'anon' : undefined) } };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: any) => {
+    vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
       const table = url.pathname.replace('/rest/v1/', '');
       const q = url.searchParams;
-      let rows: any[] = [];
+      let rows: Row[] = [];
       if (table === 'events') {
         const id = q.get('id')?.replace('eq.', '');
         const slug = q.get('slug')?.replace('eq.', '');
@@ -67,8 +69,8 @@ function mockSupabase() {
   );
 }
 
-const ctx = (next: () => Response | Promise<Response>) => ({ next }) as any;
-const jsonLd = (html: string): any[] =>
+const ctx = (next: () => Response | Promise<Response>) => ({ next }) as unknown as Parameters<typeof ogTags>[1];
+const jsonLd = (html: string): Ld[] =>
   [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
 const metaDescription = (html: string) => html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '';
 
@@ -118,7 +120,7 @@ describe('og-tags: event page', () => {
     ];
     const res = await ogTags(new Request(`https://tembas.com/e/${festaz.slug}`, { headers: { 'user-agent': GOOGLEBOT } }), ctx(() => new Response('spa')));
     const event = jsonLd(await res.text()).find((j) => j['@type'] === 'Event');
-    expect(event.offers.map((o: any) => [o.price, o.availability, o.validFrom])).toEqual([
+    expect((event.offers as Ld[]).map((o) => [o.price, o.availability, o.validFrom])).toEqual([
       [3000, 'https://schema.org/InStock', '2026-12-11T00:00:00+00:00'],
       [10000, 'https://schema.org/SoldOut', '2026-12-11T00:00:00+00:00'],
     ]);

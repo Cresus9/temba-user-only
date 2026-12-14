@@ -25,10 +25,10 @@ const SHELL = `<!DOCTYPE html>
     <meta name="twitter:site" content="@temba_bf" />
     <meta name="twitter:title" content="Temba – N°1 Billetterie Burkina Faso" />
     <link rel="canonical" href="https://tembas.com/" />
-    <script type="application/ld+json">[{"@type":"WebSite","name":"Temba"}]<\/script>
+    <script type="application/ld+json">[{"@type":"WebSite","name":"Temba"}]</script>
     <title>Temba – N°1 Billetterie Burkina Faso | Concerts, Festivals &amp; Événements</title>
-    <script>window.dataLayer = window.dataLayer || [];<\/script>
-    <script type="module" crossorigin src="/assets/index-abc123.js"><\/script>
+    <script>window.dataLayer = window.dataLayer || [];</script>
+    <script type="module" crossorigin src="/assets/index-abc123.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -74,26 +74,28 @@ const prefe = {
   venue_id: 'v1',
 };
 
-let events: any[] = [];
-let venues: any[] = [];
-let artists: any[] = [];
-let lineup: any[] = [];
-let organizerProfiles: any[] = [];
-let publicProfiles: any[] = [];
+type Row = Record<string, string | number | boolean | null | undefined | object>;
+type Ld = Record<string, unknown>;
+let events: Row[] = [];
+let venues: Row[] = [];
+let artists: Row[] = [];
+let lineup: Row[] = [];
+let organizerProfiles: Row[] = [];
+let publicProfiles: Row[] = [];
 let supabaseDown = false;
 
 const eq = (q: URLSearchParams, k: string) => q.get(k)?.replace(/^eq\./, '');
 
 function mockSupabase() {
-  (globalThis as any).Deno = { env: { get: (k: string) => (k === 'SUPABASE_URL' ? 'https://example.supabase.co' : k === 'SUPABASE_ANON_KEY' ? 'anon' : undefined) } };
+  (globalThis as typeof globalThis & { Deno?: { env: { get: (k: string) => string | undefined } } }).Deno = { env: { get: (k: string) => (k === 'SUPABASE_URL' ? 'https://example.supabase.co' : k === 'SUPABASE_ANON_KEY' ? 'anon' : undefined) } };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: any) => {
+    vi.fn(async (input: RequestInfo | URL) => {
       if (supabaseDown) return new Response('down', { status: 503 });
       const url = new URL(String(input));
       const table = url.pathname.replace('/rest/v1/', '');
       const q = url.searchParams;
-      let rows: any[] = [];
+      let rows: Row[] = [];
       if (table === 'events') {
         const id = eq(q, 'id');
         const slug = eq(q, 'slug');
@@ -101,7 +103,7 @@ function mockSupabase() {
         if (id || slug) rows = events.filter((e) => (id && e.id === id) || (slug && e.slug === slug));
         else if (venueIn?.startsWith('in.(')) {
           const ids = venueIn.slice(4, -1).split(',');
-          rows = events.filter((e) => ids.includes(e.venue_id));
+          rows = events.filter((e) => ids.includes(String(e.venue_id)));
         } else rows = events;
       } else if (table === 'venues') {
         const slug = eq(q, 'slug');
@@ -123,14 +125,14 @@ const shellCtx = () =>
       nextCalls += 1;
       return new Response(SHELL, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8', etag: '"shell-v1"' } });
     },
-  }) as any;
+  }) as unknown as Parameters<typeof ogTags>[1];
 const get = (path: string, ua = CHROME, init: RequestInit = {}) =>
   ogTags(new Request(`https://tembas.com${path}`, { ...init, headers: { 'user-agent': ua } }), shellCtx());
 
 const titles = (html: string) => [...html.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
 const canonicals = (html: string) => [...html.matchAll(/<link rel="canonical" href="([^"]*)"/g)].map((m) => m[1]);
 const metaDescription = (html: string) => html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '';
-const jsonLd = (html: string): any[] =>
+const jsonLd = (html: string): Ld[] =>
   [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).flat();
 const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
 
@@ -164,7 +166,7 @@ describe('og-tags head injection (normal browsers)', () => {
     expect(jsonLd(html).some((j) => j['@type'] === 'WebSite')).toBe(false);
     // Tags the snapshot does not set stay, scripts stay in place.
     expect(html).toContain('<meta name="twitter:site" content="@temba_bf" />');
-    expect(html).toContain('<script type="module" crossorigin src="/assets/index-abc123.js"><\/script>');
+    expect(html).toContain('<script type="module" crossorigin src="/assets/index-abc123.js"></script>');
     expect(html).toContain('window.dataLayer');
     expect(html).not.toMatch(/Gratuit/i);
     expect(nextCalls).toBe(1);
