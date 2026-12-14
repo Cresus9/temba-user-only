@@ -4,6 +4,8 @@ import { CalendarBlank, CalendarPlus, CaretLeft, CaretRight, Rows, SquaresFour, 
 import type { Event } from '../../types/event';
 import { useEventSchedule } from '../../hooks/useEventSchedule';
 import { eventPublicPath } from '../../utils/eventPath';
+import { buildEventShareUrl } from '../../utils/eventShareUrl';
+import { useOwnReferralCode } from '../../hooks/useOwnReferralCode';
 import { eventPricePresentation } from '../../utils/labels';
 import { calendarDayInZone, formatCalendarDate, formatCurrency, formatEventTime } from '../../utils/formatters';
 import {
@@ -42,12 +44,13 @@ function calendarHref(event: Event) {
 
 function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, ScheduleSpan> }) {
   const [index, setIndex] = useState(0);
+  const ownReferralCode = useOwnReferralCode();
   const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event)));
   const event = featured[index];
   if (!event) return null;
   const span = spans.get(event.id) ?? spanFor(event);
   const price = eventPricePresentation(event);
-  const share = `https://wa.me/?text=${encodeURIComponent(`${event.title} ${window.location.origin}${eventPublicPath(event)}`)}`;
+  const share = `https://wa.me/?text=${encodeURIComponent(`${event.title} ${buildEventShareUrl(event, ownReferralCode)}`)}`;
   return (
     <section className="relative overflow-hidden bg-ink text-white">
       {event.image_url ? <img src={event.image_url} alt="" className="absolute -inset-[8%] h-[116%] w-[116%] object-cover blur-[40px] brightness-[.55]" /> : null}

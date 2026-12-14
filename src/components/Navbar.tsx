@@ -10,6 +10,8 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useAuth } from '../context/AuthContext';
+import { buildEventShareUrlFromPath } from '../utils/eventShareUrl';
+import { useOwnReferralCode } from '../hooks/useOwnReferralCode';
 import toast from 'react-hot-toast';
 import NotificationBell from './NotificationBell';
 import Logo from './brand/Logo';
@@ -26,6 +28,7 @@ export default function Navbar() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { profile, isAuthenticated, logout } = useAuth();
+  const ownReferralCode = useOwnReferralCode();
   const navigate = useNavigate();
   const location = useLocation();
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -151,7 +154,7 @@ export default function Navbar() {
             <button type="button" aria-label="Retour" onClick={() => navigate(-1)} className="grid h-11 w-11 place-items-center"><ArrowLeft size={22} /></button>
             <Link to="/" aria-label="Temba — accueil" className="absolute left-1/2 -translate-x-1/2"><Logo variant="auto" size={22} /></Link>
             <div className="flex items-center">
-              <button type="button" aria-label="Partager" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(window.location.href)}`, '_blank', 'noopener,noreferrer')} className="grid h-11 w-11 place-items-center"><ShareNetwork size={22} /></button>
+              <button type="button" aria-label="Partager" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(buildEventShareUrlFromPath(location.pathname, ownReferralCode) ?? window.location.origin)}`, '_blank', 'noopener,noreferrer')} className="grid h-11 w-11 place-items-center"><ShareNetwork size={22} /></button>
               <button type="button" className="grid h-11 w-11 place-items-center" aria-label={isOpen ? 'Fermer le menu' : 'Ouvrir le menu'} onClick={() => setIsOpen((v) => !v)}>
                 {isOpen ? <X size={24} /> : <List size={24} />}
               </button>

@@ -12,6 +12,7 @@ import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { primeAddToCart } from '../../lib/metaPixel';
+import { buildEventShareUrl } from '../../utils/eventShareUrl';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -108,9 +109,12 @@ function shortDay(iso: string, today: string) {
 export default function EventTicketPanel({
   event,
   dates,
+  shareUrl,
 }: {
   event: Event;
   dates: PanelDate[];
+  /** Canonical event URL, with the sharer's own ?r= code when logged in. */
+  shareUrl?: string;
 }) {
   const navigate = useNavigate();
   const today = calendarDayInZone(TZ);
@@ -257,7 +261,7 @@ export default function EventTicketPanel({
   };
 
   const share = () => {
-    const url = window.location.href;
+    const url = shareUrl ?? buildEventShareUrl(event);
     window.open(`https://wa.me/?text=${encodeURIComponent(`${event.title} ${url}`)}`, '_blank', 'noopener,noreferrer');
   };
 

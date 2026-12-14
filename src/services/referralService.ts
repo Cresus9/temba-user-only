@@ -14,6 +14,7 @@
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase-client';
 import { buildReferralShareLinks } from '../config/referralShare';
 import { getPendingReferralCode } from '../utils/referralStorage';
+import { normalizeAttributionCode } from '../lib/attribution/rules';
 import {
   fetchUserCreditBalanceFromSupabase,
   fetchUserCreditTransactionsFromSupabase,
@@ -28,6 +29,8 @@ export interface ReferralConfig {
   referee_reward_amount?: number;
   referrer_reward_fcfa?: number;
   referee_reward_fcfa?: number;
+  /** Bonus the referred buyer gets on their first paid order (0 = none). */
+  referee_purchase_bonus?: number;
   share_message_template?: string;
   [key: string]: unknown;
 }
@@ -93,12 +96,25 @@ function pickString(obj: Record<string, unknown>, keys: string[]): string | unde
   return undefined;
 }
 
-function normalizeReferralConfig(raw: unknown): ReferralConfig | null {
+/**
+ * get-referral-config returns each key as { value, type, category, description }.
+ * Flatten those so config.program_enabled is the boolean and
+ * config.referrer_reward_amount the number. Plain values pass through.
+ */
+function unwrapConfigValues(cfg: Record<string, unknown>): ReferralConfig {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(cfg)) {
+    out[key] = isRecord(value) && 'value' in value ? value.value : value;
+  }
+  return out as ReferralConfig;
+}
+
+export function normalizeReferralConfig(raw: unknown): ReferralConfig | null {
   const obj = flattenEdgeResponse(raw);
   if (!obj) return null;
   const cfg = obj.config ?? obj.settings ?? obj.referral_config;
-  if (isRecord(cfg)) return cfg as ReferralConfig;
-  return obj as ReferralConfig;
+  if (isRecord(cfg)) return unwrapConfigValues(cfg);
+  return unwrapConfigValues(obj);
 }
 
 function normalizeLinksObject(raw: unknown): ReferralLinks | undefined {
@@ -243,6 +259,32 @@ async function fetchReferralCodeFromUserTable(userId: string): Promise<string | 
   return code ? code.toUpperCase() : null;
 }
 
+const ownCodeCache = new Map<string, string>();
+
+/**
+ * The user's own active code from user_referral_codes (RLS: own row only).
+ * Used to build event share links. Returns null if none or on error.
+ */
+async function fetchOwnActiveReferralCode(userId: string): Promise<string | null> {
+  const cached = ownCodeCache.get(userId);
+  if (cached) return cached;
+  try {
+    const { data, error } = await supabase
+      .from('user_referral_codes')
+      .select('referral_code')
+      .eq('user_id', userId)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (error) return null;
+    const raw = (data as { referral_code?: unknown } | null)?.referral_code;
+    const code = typeof raw === 'string' ? normalizeAttributionCode(raw) : null;
+    if (code) ownCodeCache.set(userId, code);
+    return code;
+  } catch {
+    return null;
+  }
+}
+
 /** Optional `profiles.referral_code` when present in schema (ignored if column missing). */
 async function fetchReferralCodeFromProfile(userId: string): Promise<string | null> {
   try {
@@ -262,6 +304,10 @@ async function fetchReferralCodeFromProfile(userId: string): Promise<string | nu
 }
 
 class ReferralService {
+  getOwnActiveReferralCode(userId: string): Promise<string | null> {
+    return fetchOwnActiveReferralCode(userId);
+  }
+
   async getConfig(): Promise<ReferralConfig | null> {
     try {
       const { data, error } = await supabase.functions.invoke('get-referral-config', {

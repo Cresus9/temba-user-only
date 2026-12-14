@@ -49,7 +49,7 @@ function buildFullShareText(code: string, oneLink: string, backendMessage: strin
     const sep = /[!?.]$/.test(t) ? ' ' : '. ';
     return `${t}${sep}Téléchargez: ${oneLink}`;
   }
-  return `Rejoignez TEMBA avec mon code de parrainage ${code} et recevez des récompenses! Téléchargez: ${oneLink}`;
+  return `Rejoignez TEMBA avec mon code de parrainage ${code}. Téléchargez: ${oneLink}`;
 }
 
 const monoFamily = 'ui-monospace, SFMono-Regular, monospace';
@@ -169,9 +169,14 @@ export default function ReferralProgram() {
   const copyPayload = fullShareText || referralCode;
   const programOff = config && config.program_enabled === false;
 
-  const refereeBonus = Number(
-    config?.referee_reward_fcfa ?? config?.referee_reward_amount ?? 0
-  );
+  // Bonus for the referred buyer. Only mentioned when the config says it is above 0.
+  const refereeBonus =
+    Number(
+      config?.referee_purchase_bonus ??
+        config?.referee_reward_fcfa ??
+        config?.referee_reward_amount ??
+        0
+    ) || 0;
   const referrerReward = Number(
     config?.referrer_reward_fcfa ?? config?.referrer_reward_amount ?? 0
   );
@@ -200,7 +205,7 @@ export default function ReferralProgram() {
               Référer &amp; gagner
             </h2>
             <p className="text-[12px] text-ink-mute mt-1">
-              Partagez votre code, vos amis profitent — vous gagnez des crédits.
+              Partagez votre lien : vous gagnez une récompense quand un ami achète un billet avec.
             </p>
           </div>
         </div>
@@ -247,7 +252,7 @@ export default function ReferralProgram() {
                   className="text-[10px] font-bold uppercase tracking-[0.16em] text-paper/70"
                   style={{ fontFamily: monoFamily }}
                 >
-                  Vos crédits TEMBA
+                  Crédits utilisables
                 </p>
                 <div className="grid place-items-center w-9 h-9 rounded-xl bg-paper/10 ring-1 ring-paper/20 backdrop-blur-sm">
                   <Wallet className="h-4.5 w-4.5 text-accent" />
@@ -260,7 +265,10 @@ export default function ReferralProgram() {
               >
                 {formatCurrency(disponible, currency)}
               </p>
-              <p className="text-[12px] text-paper/70 mt-1.5 mb-5">disponible</p>
+              <p className="text-[12px] text-paper/70 mt-1.5">disponibles</p>
+              <p className="text-[11px] text-paper/60 mt-1 mb-5 leading-relaxed">
+                Crédits à déduire de vos achats dans l’application Temba. Ils sont distincts de vos gains de parrainage ci-dessous.
+              </p>
 
               <div className="grid grid-cols-2 gap-3 pt-4 border-t border-paper/10">
                 <div className="flex items-start gap-2.5">
@@ -395,21 +403,29 @@ export default function ReferralProgram() {
                     </p>
                     <p className="text-[13px] font-semibold text-ink break-all">{webLink}</p>
                     <p className="text-[11px] text-ink-mute mt-1">
-                      {copiedField === 'weblink' ? 'Lien copié.' : 'Touchez pour copier. La personne qui l’ouvre garde le code pendant 30 jours.'}
+                      {copiedField === 'weblink' ? 'Lien copié.' : 'Touchez pour copier. La personne qui l’ouvre garde votre code pendant 15 jours.'}
                     </p>
                   </button>
                 )}
 
                 {rewardSummary && (
-                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <p
+                    className="mt-4 text-[10px] font-bold uppercase tracking-[0.16em] text-ink-mute"
+                    style={{ fontFamily: monoFamily }}
+                  >
+                    Gains de parrainage
+                  </p>
+                )}
+                {rewardSummary && (
+                  <div className="mt-2 grid grid-cols-2 gap-2.5">
                     <div className="rounded-xl2 border border-line bg-paper px-3 py-3">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-mute">En attente</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-mute">Gains en attente</p>
                       <p className="mt-1 text-[16px] font-bold tabular-nums text-ink">
                         {formatCurrency(rewardSummary.pending_amount, rewardSummary.currency)}
                       </p>
                     </div>
                     <div className="rounded-xl2 border border-line bg-paper px-3 py-3">
-                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-mute">Disponible</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-mute">Gains disponibles</p>
                       <p className="mt-1 text-[16px] font-bold tabular-nums text-ink">
                         {formatCurrency(rewardSummary.available_amount, rewardSummary.currency)}
                       </p>
@@ -418,7 +434,7 @@ export default function ReferralProgram() {
                 )}
 
                 <p className="text-[11px] text-ink-mute mt-3 leading-relaxed text-center">
-                  La récompense est calculée au paiement et reste en attente jusqu’au lendemain de l’événement. Elle ne s’applique pas encore au paiement.
+                  La récompense est calculée quand votre ami paie son billet et reste en attente jusqu’au lendemain de l’événement. Les gains de parrainage ne peuvent pas encore être utilisés au paiement.
                 </p>
 
                 {linkPayload?.source === 'database' && (
@@ -489,23 +505,23 @@ export default function ReferralProgram() {
                   {
                     n: '01',
                     title: 'Partagez votre code',
-                    body: 'Envoyez votre code à vos amis (ou utilisez le bouton "Partager" pour un lien intelligent).',
+                    body: 'Envoyez votre lien à vos amis avec le bouton "Partager". Le lien d’un événement partagé depuis sa page contient aussi votre code.',
                   },
                   {
                     n: '02',
-                    title: 'Votre ami s\'inscrit',
+                    title: 'Votre ami achète un billet',
                     body:
                       refereeBonus > 0
-                        ? `Il reçoit ${formatCurrency(refereeBonus, 'XOF')} de bonus de bienvenue.`
-                        : 'Il bénéficie d\'un bonus de bienvenue selon les règles du programme.',
+                        ? `Il achète son billet avec votre lien et reçoit ${formatCurrency(refereeBonus, 'XOF')} de bonus sur son premier achat.`
+                        : 'Il achète son billet depuis votre lien, sur le site ou dans l’application.',
                   },
                   {
                     n: '03',
-                    title: 'Vous gagnez tous les deux',
+                    title: refereeBonus > 0 ? 'Vous gagnez tous les deux' : 'Vous gagnez une récompense',
                     body:
                       referrerReward > 0
-                        ? `Vous recevez ${formatCurrency(referrerReward, 'XOF')} lors de son premier achat.`
-                        : 'Récompenses lors du premier achat, selon la configuration du programme.',
+                        ? `Vous recevez ${formatCurrency(referrerReward, 'XOF')} lors de son premier achat. La récompense reste en attente jusqu’au lendemain de l’événement.`
+                        : 'Vous recevez une récompense lors de son premier achat. Elle reste en attente jusqu’au lendemain de l’événement.',
                   },
                 ].map((step, idx) => (
                   <li key={step.n} className="px-5 py-4 flex items-start gap-3 hover:bg-cream/40 transition-colors">
@@ -544,7 +560,7 @@ export default function ReferralProgram() {
                   className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-mute"
                   style={{ fontFamily: monoFamily }}
                 >
-                  Vos statistiques
+                  Parrainages enregistrés
                 </p>
                 <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-ink-mute tabular-nums">
                   Mise à jour temps réel
@@ -576,7 +592,7 @@ export default function ReferralProgram() {
                   {
                     icon: Wallet,
                     iconBg: 'bg-accent/40 text-ink ring-accent',
-                    label: 'Gagnés',
+                    label: 'Crédits gagnés',
                     value: formatCurrency(stats.creditsEarnedApprox, 'XOF'),
                     isMono: false,
                   },
