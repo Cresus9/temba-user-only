@@ -63,6 +63,10 @@ verify_jwt = false
 [functions.lookup-guest-tickets]
 verify_jwt = false
 
+# Public free-ticket claim (guest, no account). Anti-abuse is in the function (rate limits + SQL cap).
+[functions.claim-free-ticket]
+verify_jwt = false
+
 # Attach guest orders to the signed-in account (requires user JWT)
 [functions.claim-guest-orders]
 verify_jwt = true

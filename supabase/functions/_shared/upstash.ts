@@ -110,6 +110,17 @@ export async function redisSetNx(
   return result === "OK"; // "OK" = set, null = already existed
 }
 
+/**
+ * INCR + EXPIRE on first hit (fixed-window counter, used for rate limits).
+ * Returns the new count, or null when Redis is unavailable (callers fail open).
+ */
+export async function redisIncrWithTtl(key: string, ttlSeconds: number): Promise<number | null> {
+  const count = await redisCmd<number>(["INCR", key]);
+  if (typeof count !== "number") return null;
+  if (count === 1) await redisCmd(["EXPIRE", key, ttlSeconds]);
+  return count;
+}
+
 /** DEL one or more keys. Returns deleted count or 0 on error. */
 export async function redisDel(...keys: string[]): Promise<number> {
   const result = await redisCmd<number>(["DEL", ...keys]);
