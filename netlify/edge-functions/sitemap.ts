@@ -1,5 +1,6 @@
 import type { Context } from "https://edge.netlify.com";
 import { buildVenueIndex, type VenueRowLite } from "./lib/venueIndex.ts";
+import { isSitemapEvent, sitemapLastmod, type SitemapEventRow } from "./lib/sitemapEvents.ts";
 
 /**
  * Live sitemap for Googlebot: every PUBLISHED event (and slug pages) from
@@ -97,12 +98,12 @@ function frenchCategorySlug(row: { slug?: string; name?: string; id?: string }):
   return String(row.id || "");
 }
 
-type UrlRow = { loc: string; lastmod: string; changefreq: string; priority: string };
+type UrlRow = { loc: string; lastmod?: string; changefreq: string; priority: string };
 
 function urlXml(entry: UrlRow): string {
   return `  <url>
-    <loc>${xmlEscape(SITE + entry.loc)}</loc>
-    <lastmod>${xmlEscape(entry.lastmod)}</lastmod>
+    <loc>${xmlEscape(SITE + entry.loc)}</loc>${entry.lastmod ? `
+    <lastmod>${xmlEscape(entry.lastmod)}</lastmod>` : ""}
     <changefreq>${entry.changefreq}</changefreq>
     <priority>${entry.priority}</priority>
   </url>`;
@@ -112,7 +113,7 @@ async function buildSitemap(): Promise<string | null> {
   const today = new Date().toISOString().slice(0, 10);
   const [events, venues, organizers, artistRows, lineup, categories, tags] = await Promise.all([
     restAll(
-      "events?select=id,slug,updated_at,venue_id,deleted_at&status=eq.PUBLISHED&deleted_at=is.null"
+      "events?select=id,slug,date,is_permanent,updated_at,created_at,venue_id,deleted_at,event_dates(date,status)&status=eq.PUBLISHED&deleted_at=is.null&order=id.asc"
     ),
     restAll("venues?select=id,name,slug,city,updated_at"),
     restAll("organizer_profiles?select=slug,updated_at&slug=not.is.null"),
@@ -145,11 +146,13 @@ async function buildSitemap(): Promise<string | null> {
 
   const urls: UrlRow[] = [
     ...STATIC_ROUTES.map((r) => ({ ...r, lastmod: today })),
-    ...events
-      .filter((e) => e.id)
+    // Upcoming, permanent and recently ended events only (see lib/sitemapEvents.ts).
+    // lastmod is the real updated_at (else created_at), never today's date.
+    ...(events as SitemapEventRow[])
+      .filter((e) => e.id && isSitemapEvent(e, today))
       .map((e) => ({
         loc: `/e/${String(e.slug || e.id).trim()}`,
-        lastmod: ymd(String(e.updated_at || "")),
+        lastmod: sitemapLastmod(e),
         changefreq: "daily",
         priority: "0.8",
       })),

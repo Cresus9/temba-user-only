@@ -258,3 +258,10 @@ remote_images = [
 [[edge_functions]]
   function = "wa-share"
   path = "/w/*"
+
+# Real HTTP 404 for paths that are not pages (no soft 404 with the home shell).
+# Declared last: og-tags (crawler HTML) runs first on the paths they share.
+[[edge_functions]]
+  function = "route-guard"
+  path = "/*"
+  excludedPath = ["/assets/*", "/.netlify/*", "/og/*"]

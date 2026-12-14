@@ -191,8 +191,8 @@ export default function EventDetails() {
                 logo_url: baseProfile.avatar_url ?? null,
                 slug: null,
                 verified: false,
-                // Personal account name, not a business profile: shown on the
-                // page as today, but kept out of the Event JSON-LD.
+                // Account name (public_profiles), not a business profile. It is
+                // still the real organizer, so the Event JSON-LD uses it too.
                 fromBaseProfile: true,
               };
             }
@@ -319,8 +319,10 @@ export default function EventDetails() {
     return buildEventJsonLd(event as any, {
       url: eventUrl,
       image: ogImage ?? null,
-      organizer: org?.business_name && !org.fromBaseProfile
-        ? { name: org.business_name, url: org.slug ? `https://tembas.com/organizers/${org.slug}` : null }
+      // organizer_profiles.business_name, else the organizer's account name
+      // (public_profiles.name). Never an invented organizer.
+      organizer: String(org?.business_name ?? '').trim()
+        ? { name: String(org.business_name).trim(), url: org.slug ? `https://tembas.com/organizers/${org.slug}` : null }
         : null,
       venue: venue ? { name: venue.name, city: venue.city } : null,
       performers,

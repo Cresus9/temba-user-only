@@ -8,7 +8,8 @@ import {
   toAbsoluteHttps,
 } from "./lib/eventOgShare.ts";
 import { buildEventJsonLd, formatFcfa, realPrice, stripTags } from "./lib/eventJsonLd.ts";
-import { artistPageTitle, eventSeoTitle, frDayRange, splitArtistShows } from "./lib/eventSeo.ts";
+import { META_DESCRIPTION_MAX, artistPageTitle, clampMetaDescription, eventSeoTitle, frDayRange, splitArtistShows, venueNoUpcomingDescription, venuePageTitle } from "./lib/eventSeo.ts";
+import { extractSeoHead, injectSeoHead } from "./lib/headInject.ts";
 import { buildVenueIndex, type VenueRowLite } from "./lib/venueIndex.ts";
 import { LANDING_PAGES, landingByPath, isConcertCategory, selectLandingEvents, weekendRange } from "./lib/landingPages.ts";
 
@@ -205,7 +206,8 @@ function isCrawler(userAgent: string | null): boolean {
   if (CRAWLER_USER_AGENTS.some((c) => ua.includes(c))) return true;
   const looksLikeBrowser = /chrome\/|crios\/|firefox\/|fxios\/|edg\/|opr\/|samsungbrowser/.test(ua);
   if (looksLikeBrowser) return false;
-  return /\b(bot|crawler|spider|slurp|fetcher)\b/.test(ua);
+  // No leading \b: "SomeRandomCrawler/1.0" or "examplebot" are crawlers too.
+  return /(bot|crawler|spider|slurp|fetcher)\b/.test(ua);
 }
 
 function escapeHtml(value: unknown): string {
@@ -328,18 +330,15 @@ function artistSameAs(social: Record<string, string> | null | undefined): string
   return Array.from(new Set(out));
 }
 
-function clampMeta(text: string, max = 158) {
-  const clean = stripHtml(text);
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const sp = cut.lastIndexOf(" ");
-  return `${(sp > 80 ? cut.slice(0, sp) : cut).trim()}…`;
+/** Meta description of at most 155 characters, cut on a word boundary. */
+function clampMeta(text: string, max = META_DESCRIPTION_MAX) {
+  return clampMetaDescription(stripHtml(text), max);
 }
 
 async function fetchEvent(param: string) {
   const key = decodeURIComponent(param);
   const select =
-    "id,slug,title,description,image_url,date,time,timezone,location,city,address,region,country_code,currency,price,is_permanent,status,venue_id,organizer_id,ticket_types(id,name,price,available,sales_enabled),event_dates(date,start_time,end_time,status)";
+    "id,slug,title,description,image_url,date,time,timezone,location,city,address,region,country_code,currency,price,is_permanent,status,venue_id,organizer_id,sales_start_date,published_date,created_at,ticket_types(id,name,price,available,sales_enabled),event_dates(date,start_time,end_time,status)";
   const isUuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       key
@@ -353,13 +352,21 @@ async function fetchEvent(param: string) {
   return rows[0] ?? null;
 }
 
-/** Real organizer name and real venue row for the Event JSON-LD. */
+/**
+ * Real organizer name and real venue row for the Event JSON-LD.
+ * Organizer: organizer_profiles.business_name, else the organizer's account
+ * name (public_profiles.name, same fallback as the event page). Both are read
+ * in parallel so the fallback adds no round trip. Never an invented organizer.
+ */
 async function fetchEventExtras(event: any) {
-  const [orgRows, venueRows] = await Promise.all([
+  const [orgRows, accountRows, venueRows] = await Promise.all([
     event?.organizer_id
       ? supabaseGet(
           `organizer_profiles?organizer_id=eq.${encodeEq(event.organizer_id)}&select=business_name,slug&limit=1`
         )
+      : Promise.resolve(null),
+    event?.organizer_id
+      ? supabaseGet(`public_profiles?user_id=eq.${encodeEq(event.organizer_id)}&select=name&limit=1`)
       : Promise.resolve(null),
     event?.venue_id
       ? supabaseGet(`venues?id=eq.${encodeEq(event.venue_id)}&select=name,address,city&limit=1`)
@@ -367,11 +374,14 @@ async function fetchEventExtras(event: any) {
   ]);
   const org = orgRows?.[0];
   const venue = venueRows?.[0];
-  const orgName = String(org?.business_name ?? "").trim();
+  const businessName = String(org?.business_name ?? "").trim();
+  const accountName = String(accountRows?.[0]?.name ?? "").trim();
   return {
-    organizer: orgName
-      ? { name: orgName, url: org?.slug ? `https://tembas.com/organizers/${org.slug}` : null }
-      : null,
+    organizer: businessName
+      ? { name: businessName, url: org?.slug ? `https://tembas.com/organizers/${org.slug}` : null }
+      : accountName
+        ? { name: accountName, url: null }
+        : null,
     venue: venue ?? null,
     dates: Array.isArray(event?.event_dates) ? event.event_dates : [],
   };
@@ -455,7 +465,10 @@ function layout(opts: {
   const title = escapeHtml(
     /temba/i.test(rawTitle) ? rawTitle : `${rawTitle} | Temba`
   );
+  // og:description and twitter keep the longer share text; the search-result
+  // <meta name="description"> stays within 155 characters on a word boundary.
   const description = escapeHtml(opts.description.slice(0, 220));
+  const metaDescription = escapeHtml(clampMetaDescription(opts.description));
   const url = escapeHtml(opts.url);
   const imageRaw = opts.image || TEMBA_OG_IMAGE;
   const image = escapeHtml(imageRaw);
@@ -483,7 +496,7 @@ function layout(opts: {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${title}</title>
-  <meta name="description" content="${description}" />
+  <meta name="description" content="${metaDescription}" />
   <meta name="robots" content="${robots}" />
   <link rel="canonical" href="${url}" />
   <link rel="icon" href="https://tembas.com/favicon.ico?v=4" sizes="48x48" />
@@ -853,13 +866,112 @@ function redirectKeepingQuery(pathname: string, search: string): Response {
   return Response.redirect(target.toString(), 301);
 }
 
-export default async function handler(request: Request, context: Context) {
-  const url = new URL(request.url);
-  const userAgent = request.headers.get("user-agent");
+/**
+ * Head injection for everyone else (browsers, unknown clients): the SPA shell
+ * is served as before, with only its <head> SEO tags (title, description,
+ * robots, canonical, OG/Twitter, JSON-LD) replaced by the ones of the crawler
+ * snapshot for this path. <body>, #root and every script stay byte for byte
+ * the same, so React hydration and tracking do not change. Status follows the
+ * crawler path: 404 for an unknown event/venue/artist, 301 for an alias.
+ *
+ * Latency: the shell and the SEO data are fetched in parallel, the result is
+ * cached per path in the isolate for a short time, and after
+ * HEAD_SEO_TIMEOUT_MS the plain shell is served unchanged.
+ */
+const HEAD_SEO_TIMEOUT_MS = 1500;
+const HEAD_SEO_TTL_MS = 120_000;
+const HEAD_SEO_MAX_ENTRIES = 300;
+type HeadSeo = { status: number; location: string | null; head: string };
+const headSeoCache = new Map<string, { expires: number; seo: HeadSeo }>();
 
-  if (!isCrawler(userAgent)) {
-    return context.next();
+/** Test helper: empties the per-isolate head cache. */
+export function clearHeadSeoCache() {
+  headSeoCache.clear();
+}
+
+async function computeHeadSeo(request: Request): Promise<HeadSeo | null> {
+  const snapshot = await crawlerSnapshot(request);
+  if (!snapshot) return null;
+  if (snapshot.status >= 300 && snapshot.status < 400) {
+    return { status: snapshot.status, location: snapshot.headers.get("location"), head: "" };
   }
+  const head = extractSeoHead(await snapshot.text());
+  return head ? { status: snapshot.status, location: null, head } : null;
+}
+
+async function headSeoFor(request: Request): Promise<HeadSeo | null> {
+  const url = new URL(request.url);
+  const key = url.pathname + url.search;
+  const now = Date.now();
+  const hit = headSeoCache.get(key);
+  if (hit && hit.expires > now) return hit.seo;
+  const seo = await computeHeadSeo(request);
+  if (seo) {
+    if (headSeoCache.size >= HEAD_SEO_MAX_ENTRIES) {
+      const oldest = headSeoCache.keys().next().value;
+      if (oldest !== undefined) headSeoCache.delete(oldest);
+    }
+    headSeoCache.set(key, { expires: now + HEAD_SEO_TTL_MS, seo });
+  }
+  return seo;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        console.error("og-tags head injection error:", error);
+        resolve(null);
+      }
+    );
+  });
+}
+
+async function humanResponse(request: Request, context: Context): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  // The home shell already carries the home tags: nothing to look up.
+  if (request.method !== "GET" || pathname === "/" || pathname === "") return context.next();
+  const seoPromise = withTimeout(headSeoFor(request), HEAD_SEO_TIMEOUT_MS);
+  const shellPromise = Promise.resolve(context.next());
+  const seo = await seoPromise;
+  if (seo?.location && seo.status >= 300 && seo.status < 400) {
+    shellPromise.then((r) => r.body?.cancel()).catch(() => {});
+    return new Response(null, { status: seo.status, headers: { Location: seo.location } });
+  }
+  const shell = await shellPromise;
+  const type = shell.headers.get("content-type") ?? "";
+  if (!seo || shell.status !== 200 || !type.toLowerCase().includes("text/html")) return shell;
+  const html = injectSeoHead(await shell.text(), seo.head);
+  const headers = new Headers(shell.headers);
+  headers.delete("content-length");
+  // The body now depends on live data: no validator that would let a stale
+  // copy be revalidated as unchanged.
+  headers.delete("etag");
+  headers.delete("last-modified");
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  if (seo.status === 404) headers.set("X-Robots-Tag", "noindex");
+  return new Response(html, { status: seo.status, headers });
+}
+
+export default async function handler(request: Request, context: Context) {
+  if (!isCrawler(request.headers.get("user-agent"))) {
+    return humanResponse(request, context);
+  }
+  return (await crawlerSnapshot(request)) ?? context.next();
+}
+
+/**
+ * Crawler HTML for this path, or null when og-tags has nothing to say (unknown
+ * section, Supabase lookup failed): the caller then serves the SPA as is.
+ */
+async function crawlerSnapshot(request: Request): Promise<Response | null> {
+  const url = new URL(request.url);
 
   const htmlHeaders = {
     "Content-Type": "text/html; charset=utf-8",
@@ -886,7 +998,7 @@ export default async function handler(request: Request, context: Context) {
       fetchEvent(requestParam),
       fetchPublishedEvents(12),
     ]);
-    if (event === undefined) return context.next();
+    if (event === undefined) return null;
     if (event) {
       const canonical = eventPublicPath(event);
       if (url.pathname !== canonical) {
@@ -930,7 +1042,7 @@ export default async function handler(request: Request, context: Context) {
 
   if (url.pathname === "/venues" || url.pathname === "/venues/") {
     const index = await fetchVenueIndex();
-    if (!index) return context.next();
+    if (!index) return null;
     return new Response(
       generateCollectionHtml({
         title: "Lieux — Salles et sites",
@@ -953,7 +1065,7 @@ export default async function handler(request: Request, context: Context) {
       fetchVenueIndex(),
       fetchBySlug("venues", slug, "id,slug,name,description,city,address,photos"),
     ]);
-    if (!index || venue === undefined) return context.next();
+    if (!index || venue === undefined) return null;
     const page = index.bySlug.get(slug);
     // Unknown slug, test rows ("dfyguh"), city-only rows and venues with no
     // published event are not pages on the site (the SPA shows "Lieu introuvable").
@@ -979,10 +1091,13 @@ export default async function handler(request: Request, context: Context) {
     const city = page.city || venue.city || "";
     return new Response(
       layout({
-        title: `${name}${city ? ` à ${city}` : ""} — événements et billets`,
-        description:
-          stripHtml(venue?.description) ||
-          `Événements à ${name}${city ? ` (${city})` : ""} : agenda et billets en FCFA sur Temba.`,
+        // No upcoming date: "concerts, soirées et billets à …" and a description
+        // naming the last event held there, instead of promising tickets.
+        title: venuePageTitle(name, city, upcoming.length > 0),
+        description: upcoming.length
+          ? stripHtml(venue?.description) ||
+            `Événements à ${name}${city ? ` (${city})` : ""} : agenda et billets en FCFA sur Temba.`
+          : venueNoUpcomingDescription(name, city, past[0] ?? null),
         url: canonical,
         image: photo,
         jsonLd: {
@@ -1037,7 +1152,7 @@ export default async function handler(request: Request, context: Context) {
       slug,
       "slug,business_name,bio,logo_url,cover_image_url,city"
     );
-    if (org === undefined) return context.next();
+    if (org === undefined) return null;
     if (!org) {
       return notFoundResponse({
         title: "Organisateur introuvable",
@@ -1123,7 +1238,7 @@ export default async function handler(request: Request, context: Context) {
       slug,
       "id,slug,name,bio,photo_url,cover_image_url,genre,city,country_code,social_links,verified"
     );
-    if (artist === undefined) return context.next();
+    if (artist === undefined) return null;
     if (!artist) {
       return new Response(
         layout({
@@ -1184,45 +1299,13 @@ export default async function handler(request: Request, context: Context) {
               },
             }
           : undefined,
-        performerIn: shows.length
-          ? shows.map((s) => ({
-              "@type": "MusicEvent",
-              name: s.title,
-              url: `https://tembas.com${eventPublicPath(s)}`,
-              startDate: s.first || undefined,
-              location: {
-                "@type": "Place",
-                name: s.city || s.location || "Afrique de l'Ouest",
-              },
-            }))
-          : undefined,
       },
     ];
-    const place = next?.city || artist.city || "Ouagadougou";
-    jsonLd.push({
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: [
-        {
-          "@type": "Question",
-          name: `Où acheter des billets pour ${name} ?`,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: `Sur Temba, fiche officielle ${name}. Seuls les concerts réellement mis en vente sur tembas.com sont listés.`,
-          },
-        },
-        {
-          "@type": "Question",
-          name: next ? `${name} en concert à ${place} ?` : `Prochain concert de ${name} ?`,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: next?.title
-              ? `Oui : « ${next.title} »${next.first ? ` le ${formatFrDate(next.first)}` : ""}. Billets sur Temba.`
-              : `${name} n’a pas de date à venir publiée sur Temba pour l’instant.`,
-          },
-        },
-      ],
-    });
+    // No performerIn and no FAQPage here. performerIn listed bare MusicEvent
+    // stubs (no offers, endDate, organizer, image…) that Google read as broken
+    // Event rich results; each show has full Event markup on its own page. The
+    // FAQ was thin, not shown on the page, and FAQ rich results are not shown
+    // for this kind of site.
     const showItem = (s: (typeof shows)[number]) => ({
       href: `https://tembas.com${eventPublicPath(s)}`,
       name: s.title,
@@ -1293,7 +1376,7 @@ export default async function handler(request: Request, context: Context) {
       const hit = rows.find((c) => c.id === key || frenchCategorySlug(c, String(c.id)) === frenchCategorySlug(null, key));
       rows.splice(0, rows.length, ...(hit ? [hit] : []));
     }
-    if (rows === null) return context.next();
+    if (rows === null) return null;
     const category = rows?.[0];
     if (!category) {
       return notFoundResponse({
@@ -1376,7 +1459,7 @@ export default async function handler(request: Request, context: Context) {
       slug,
       "slug,title,excerpt,content,featured_image_url,meta_title,meta_description,status"
     );
-    if (post === undefined) return context.next();
+    if (post === undefined) return null;
     if (!post) {
       return notFoundResponse({
         title: "Article introuvable",
@@ -1459,7 +1542,7 @@ export default async function handler(request: Request, context: Context) {
   if (tagMatch) {
     const slug = decodeURIComponent(tagMatch[1]);
     const tag = await fetchBySlug("tags", slug, "*");
-    if (tag === undefined) return context.next();
+    if (tag === undefined) return null;
     if (!tag) {
       return notFoundResponse({
         title: "Tag introuvable",
@@ -1499,7 +1582,7 @@ export default async function handler(request: Request, context: Context) {
       landing.concertsOnly ? supabaseGet("categories?select=id,name") : Promise.resolve([]),
     ]);
     // Database unreachable: let the app answer rather than serve an empty page.
-    if (!rows || !relations || !categories) return context.next();
+    if (!rows || !relations || !categories) return null;
     const ids = rows.map((e) => e.id).filter(Boolean);
     const dateRows = ids.length
       ? (await supabaseGet(`event_dates?select=event_id,date&event_id=in.(${ids.join(",")})`)) ?? []
@@ -1587,7 +1670,7 @@ export default async function handler(request: Request, context: Context) {
       fetchVenueIndex(),
     ]);
     // Database unreachable: let the app answer rather than serve an empty page.
-    if (dated === null) return context.next();
+    if (dated === null) return null;
     const inCity = (e: any) => e?.id && eventMatchesCityPage(e, citySlug, cityPage);
     const cityDated = dated.filter(inCity);
     const attractions = (permanents ?? []).filter(inCity);
@@ -1709,7 +1792,7 @@ export default async function handler(request: Request, context: Context) {
     );
   }
 
-  return context.next();
+  return null;
 }
 
 export const config = {

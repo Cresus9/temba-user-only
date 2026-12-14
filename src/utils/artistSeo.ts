@@ -1,5 +1,5 @@
-import { eventPublicUrl } from './eventPath';
 import { shortPlace } from './eventGeo';
+import { artistPageTitle, clampMetaDescription } from '../../netlify/edge-functions/lib/eventSeo';
 
 export type ArtistSocial = {
   instagram?: string;
@@ -49,12 +49,9 @@ export function artistSameAs(social: ArtistSocial | null | undefined): string[] 
   return Array.from(new Set(urls));
 }
 
-function clampMeta(text: string, max = 158) {
-  const clean = text.replace(/\s+/g, ' ').trim();
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max - 1);
-  const sp = cut.lastIndexOf(' ');
-  return `${(sp > 80 ? cut.slice(0, sp) : cut).trim()}…`;
+/** Meta description of at most 155 characters, cut on a word boundary. */
+function clampMeta(text: string) {
+  return clampMetaDescription(text);
 }
 
 function formatFrDay(iso: string) {
@@ -87,14 +84,15 @@ function placeLabel(city?: string | null, location?: string | null) {
 }
 
 /**
- * Artist page title. "concert à …" only when the artist has a real upcoming
- * show (place taken from that show); otherwise "… — artiste, dates et billets".
+ * Artist page title. "concert à …, billets" only when the artist has a real
+ * upcoming show (place taken from that show); otherwise
+ * "… : biographie, concerts et actualités" (same wording as the crawler HTML).
  */
 export function artistSeoTitle(
   name: string,
   opts?: { nextCity?: string | null; nextLocation?: string | null; hasUpcoming?: boolean }
 ) {
-  if (!opts?.hasUpcoming) return `${name} — artiste, dates et billets`;
+  if (!opts?.hasUpcoming) return artistPageTitle(name, null);
   const place = placeLabel(opts.nextCity, opts.nextLocation);
   if (place) return `${name} — concert à ${place}, billets`;
   return `${name} — concert et billets`;
@@ -135,7 +133,6 @@ export function artistStructuredData(opts: {
 }) {
   const pageUrl = artistCanonicalUrl(opts.slug);
   const sameAs = artistSameAs(opts.social);
-  const shows = opts.shows ?? [];
   const person = {
     '@context': 'https://schema.org',
     '@type': ['Person', 'MusicGroup'],
@@ -157,17 +154,10 @@ export function artistStructuredData(opts: {
           },
         }
       : undefined,
-    performerIn: shows.length
-      ? shows.map((s) => ({
-          '@type': 'MusicEvent',
-          name: s.title,
-          url: eventPublicUrl(s),
-          startDate: s.date || undefined,
-          location: s.location
-            ? { '@type': 'Place', name: s.location }
-            : undefined,
-        }))
-      : undefined,
+    // No performerIn: bare MusicEvent stubs (no offers, endDate, organizer,
+    // image…) were read by Google as incomplete Event rich results. Each show
+    // carries its full Event markup, with this artist as performer, on its own
+    // event page.
   };
 
   const breadcrumb = {
@@ -180,7 +170,9 @@ export function artistStructuredData(opts: {
     ],
   };
 
-  return [breadcrumb, person, artistFaqJsonLd({ name: opts.name, city: opts.city, nextShow: shows[0] })];
+  // No FAQPage markup: the FAQ is shown on the page, but Google no longer shows
+  // FAQ rich results for this kind of site, so it only added thin markup.
+  return [breadcrumb, person];
 }
 
 export function artistFaqItems(opts: {
@@ -209,22 +201,6 @@ export function artistFaqItems(opts: {
       a: `Orange Money (par défaut), puis Moov Money, puis carte. Le billet QR arrive sur votre téléphone après le paiement.`,
     },
   ];
-}
-
-export function artistFaqJsonLd(opts: {
-  name: string;
-  city?: string | null;
-  nextShow?: ArtistSeoShow | null;
-}) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: artistFaqItems(opts).map((item) => ({
-      '@type': 'Question',
-      name: item.q,
-      acceptedAnswer: { '@type': 'Answer', text: item.a },
-    })),
-  };
 }
 
 export function artistsDirectoryStructuredData(

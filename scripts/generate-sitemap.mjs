@@ -2,6 +2,7 @@ import { writeFile, mkdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { isSitemapEvent, sitemapLastmod } from './lib/sitemapEvents.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -103,15 +104,21 @@ async function rest(tableQuery) {
   return out;
 }
 
+/**
+ * Upcoming, permanent and recently ended events only (last 30 days), with the
+ * real updated_at (else created_at) as lastmod. Same rules as the live edge
+ * sitemap, see scripts/lib/sitemapEvents.mjs.
+ */
 async function fetchPublishedEvents() {
+  const today = new Date().toISOString().slice(0, 10);
   const data = await rest(
-    'events?select=id,slug,updated_at,status,deleted_at&status=eq.PUBLISHED&deleted_at=is.null'
+    'events?select=id,slug,date,is_permanent,updated_at,created_at,status,deleted_at,event_dates(date,status)&status=eq.PUBLISHED&deleted_at=is.null&order=id.asc'
   );
   return data
-    .filter((event) => event?.id)
+    .filter((event) => event?.id && isSitemapEvent(event, today))
     .map((event) => ({
       loc: `/e/${event.slug || event.id}`,
-      lastmod: formatDate(event.updated_at),
+      lastmod: sitemapLastmod(event) ?? null,
       changefreq: 'daily',
       priority: 0.8,
     }));
@@ -211,7 +218,8 @@ function buildXml(urlEntries) {
   const urls = urlEntries
     .map((entry) => {
       const loc = `${siteUrl()}${entry.loc}`;
-      const lastmod = formatDate(entry.lastmod);
+      // lastmod === null: no real date known, so none is written.
+      const lastmod = entry.lastmod === null ? null : formatDate(entry.lastmod);
       const changefreq = entry.changefreq ?? 'weekly';
       const priority =
         Number.isFinite(entry.priority) && entry.priority >= 0 && entry.priority <= 1
@@ -220,8 +228,8 @@ function buildXml(urlEntries) {
 
       return `  <url>
     <loc>${loc}</loc>
-    <lastmod>${lastmod}</lastmod>
-    <changefreq>${changefreq}</changefreq>
+${lastmod ? `    <lastmod>${lastmod}</lastmod>
+` : ''}    <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
   </url>`;
     })

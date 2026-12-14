@@ -1,11 +1,25 @@
-# Temba public site. AI crawlers (GPTBot, ChatGPT-User, OAI-SearchBot,
-# Google-Extended, Gemini/Vertex, Claude, Perplexity) are allowed.
+# Temba public site.
+#
+# Search and answer-engine crawlers are welcome on every public page. The ones
+# that fetch pages for search results and citations are named here on purpose:
+#   Googlebot, bingbot, OAI-SearchBot, ChatGPT-User, PerplexityBot,
+#   Perplexity-User, Claude-User
 # Structured summary for assistants: https://tembas.com/llms.txt
+#
+# Note: Cloudflare sits in front of tembas.com and can prepend its own managed
+# robots.txt block (it disallows training crawlers such as GPTBot, ClaudeBot and
+# Google-Extended). That block is set in the Cloudflare dashboard, not in this
+# file. Settings there decide whether those training bots are blocked; this file
+# only lists what is private.
 
-User-agent: *
+User-agent: Googlebot
+User-agent: bingbot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Claude-User
 Allow: /
-
-# Private / transactional pages — no SEO value
 Disallow: /checkout
 Disallow: /profile
 Disallow: /dashboard
@@ -14,7 +28,31 @@ Disallow: /signup
 Disallow: /forgot-password
 Disallow: /reset-password
 Disallow: /admin
-Disallow: /organizer
+Disallow: /organizer/
+Disallow: /find-tickets
+Disallow: /guest
+Disallow: /verify
+Disallow: /verify-order
+Disallow: /payment
+Disallow: /test
+Disallow: /debug
+Disallow: /notifications
+Disallow: /support/
+
+User-agent: *
+Allow: /
+
+# Private / transactional pages — no SEO value. "/organizer/" with its slash,
+# so the public /organizers directory and profiles stay crawlable.
+Disallow: /checkout
+Disallow: /profile
+Disallow: /dashboard
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /admin
+Disallow: /organizer/
 Disallow: /find-tickets
 Disallow: /guest
 Disallow: /verify

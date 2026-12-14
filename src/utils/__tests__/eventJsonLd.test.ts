@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEventJsonLd, formatFcfa, isoLocal, utcOffsetFor } from '../../../netlify/edge-functions/lib/eventJsonLd';
+import { buildEventJsonLd, formatFcfa, isoLocal, offerValidFrom, utcOffsetFor } from '../../../netlify/edge-functions/lib/eventJsonLd';
 import { buildVenueIndex } from '../../../netlify/edge-functions/lib/venueIndex';
 
 const base = {
@@ -25,18 +25,77 @@ describe('eventJsonLd', () => {
   });
 
   it('never marks a 0 or missing price as an offer', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       { ...base, price: 0, ticket_types: [{ name: 'Coming soon', price: 0, available: 0, sales_enabled: false }] },
       { url },
     );
     expect(ld.offers).toBeUndefined();
     expect(JSON.stringify(ld)).not.toMatch(/"price":0|gratuit|free/i);
-    const noTickets: any = buildEventJsonLd({ ...base, price: null, ticket_types: [] }, { url });
+    const noTickets = buildEventJsonLd({ ...base, price: null, ticket_types: [] }, { url });
     expect(noTickets.offers).toBeUndefined();
+    // A price on the event row without any ticket tier cannot be bought: no offer either.
+    const priceOnly = buildEventJsonLd({ ...base, price: 5000, ticket_types: [] }, { url });
+    expect(priceOnly.offers).toBeUndefined();
+  });
+
+  it('emits no offers at all while ticket sales are off', () => {
+    const ld = buildEventJsonLd(
+      {
+        ...base,
+        sales_start_date: '2026-12-01',
+        ticket_types: [
+          { name: 'Standard', price: 5000, available: 1200, sales_enabled: false },
+          { name: 'VIP', price: 10000, available: 300, sales_enabled: null },
+        ],
+      },
+      { url },
+    );
+    expect(ld.offers).toBeUndefined();
+    expect(JSON.stringify(ld)).not.toContain('InStock');
+    expect(ld['@type']).toBe('Event');
+  });
+
+  it('adds validFrom and a real availability to every offer', () => {
+    const ld = buildEventJsonLd(
+      {
+        ...base,
+        sales_start_date: '2026-12-01',
+        published_date: '2026-11-20T10:00:00.123456+00:00',
+        created_at: '2026-11-19T08:00:00+00:00',
+        ticket_types: [
+          { name: 'Standard', price: 5000, available: 10, sales_enabled: true },
+          { name: 'VIP', price: 10000, available: 0, sales_enabled: true },
+        ],
+      },
+      { url },
+    );
+    expect(ld.offers).toHaveLength(2);
+    for (const offer of ld.offers) {
+      expect(offer.validFrom).toBe('2026-12-01T00:00:00+00:00');
+      expect(['https://schema.org/InStock', 'https://schema.org/SoldOut']).toContain(offer.availability);
+    }
+  });
+
+  it('falls back from sales_start_date to published_date, then created_at', () => {
+    const tz = 'Africa/Ouagadougou';
+    expect(offerValidFrom({ id: 'a', sales_start_date: '2026-12-01' }, tz)).toBe('2026-12-01T00:00:00+00:00');
+    expect(offerValidFrom({ id: 'a', published_date: '2026-11-20T10:00:00.123456+00:00' }, tz)).toBe('2026-11-20T10:00:00Z');
+    expect(offerValidFrom({ id: 'a', created_at: '2026-11-19T08:30:00+00:00' }, tz)).toBe('2026-11-19T08:30:00Z');
+    expect(offerValidFrom({ id: 'a', sales_start_date: '', published_date: null, created_at: '2026-11-19' }, tz)).toBe('2026-11-19T00:00:00+00:00');
+    expect(offerValidFrom({ id: 'a' }, tz)).toBeUndefined();
+  });
+
+  it('ends a single day without an end time on that same day, and never invents an organizer', () => {
+    const ld = buildEventJsonLd(base, { url, dates: [{ date: '2026-12-26', start_time: '20:00', status: 'ACTIVE' }] });
+    expect(ld.startDate).toBe('2026-12-26T20:00:00+00:00');
+    expect(ld.endDate).toBe('2026-12-26');
+    const noDates = buildEventJsonLd(base, { url });
+    expect(noDates.endDate).toBe('2026-12-26');
+    expect(noDates.organizer).toBeUndefined();
   });
 
   it('keeps only real prices and real organizer and venue', () => {
-    const ld: any = buildEventJsonLd(
+    const ld = buildEventJsonLd(
       {
         ...base,
         ticket_types: [
@@ -54,10 +113,10 @@ describe('eventJsonLd', () => {
         dates: [{ date: '2026-12-26', start_time: '20:00', end_time: '02:00', status: 'ACTIVE' }],
       },
     );
-    expect(ld.offers.map((o: any) => o.price)).toEqual([5000, 10000, 25000]);
+    // VVIP has sales off: no offer for it.
+    expect((ld.offers as Record<string, unknown>[]).map((o) => o.price)).toEqual([5000, 10000]);
     expect(ld.offers[0].availability).toBe('https://schema.org/InStock');
     expect(ld.offers[1].availability).toBe('https://schema.org/SoldOut');
-    expect(ld.offers[2].availability).toBeUndefined();
     expect(ld.organizer).toEqual({ '@type': 'Organization', name: 'Organisateur Réel' });
     expect(ld.location.name).toBe('Centre Culturel du Faso');
     expect(ld.startDate).toBe('2026-12-26T20:00:00+00:00');
@@ -68,7 +127,7 @@ describe('eventJsonLd', () => {
   });
 
   it('marks permanent attractions as TouristAttraction, never as an Event', () => {
-    const ld: any = buildEventJsonLd({ ...base, is_permanent: true }, { url, dates: [{ date: '2026-12-01', status: 'ACTIVE' }] });
+    const ld = buildEventJsonLd({ ...base, is_permanent: true }, { url, dates: [{ date: '2026-12-01', status: 'ACTIVE' }] });
     expect(ld['@type']).toBe('TouristAttraction');
     expect(ld.organizer).toBeUndefined();
     expect(ld.startDate).toBeUndefined();
@@ -81,7 +140,7 @@ describe('eventJsonLd', () => {
   });
 
   it('lists performers with their artist page', () => {
-    const ld: any = buildEventJsonLd(base, { url, performers: [{ name: 'Alif Naaba', slug: 'alif-naaba' }] });
+    const ld = buildEventJsonLd(base, { url, performers: [{ name: 'Alif Naaba', slug: 'alif-naaba' }] });
     expect(ld.performer).toEqual([
       { '@type': 'Person', '@id': 'https://tembas.com/artists/alif-naaba', name: 'Alif Naaba', url: 'https://tembas.com/artists/alif-naaba' },
     ]);

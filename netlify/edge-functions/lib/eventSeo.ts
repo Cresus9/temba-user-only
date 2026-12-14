@@ -4,6 +4,25 @@
  * parsed from "YYYY-MM-DD" by hand (never new Date('YYYY-MM-DD')).
  */
 
+/** Google cuts longer meta descriptions in the results, often mid-sentence. */
+export const META_DESCRIPTION_MAX = 155;
+
+/**
+ * Plain-text meta description of at most `max` characters (the ellipsis
+ * included), cut on a word boundary. Markup and extra spaces are removed first.
+ */
+export function clampMetaDescription(text: unknown, max = META_DESCRIPTION_MAX): string {
+  const clean = String(text ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const sp = cut.lastIndexOf(" ");
+  const head = (sp > Math.floor(max / 2) ? cut.slice(0, sp) : cut).replace(/[\s,;:.!?\-–—(«]+$/u, "");
+  return `${head}…`;
+}
+
 const MONTHS_FR = [
   "janvier", "février", "mars", "avril", "mai", "juin",
   "juillet", "août", "septembre", "octobre", "novembre", "décembre",
@@ -146,9 +165,45 @@ export function splitArtistShows<T extends ArtistShowInput>(shows: T[], today: s
   return { upcoming, past };
 }
 
-/** Artist page title. "concert à …" only when a real upcoming show exists. */
+/**
+ * Artist page title. "concert à …, billets" only when a real upcoming show
+ * exists; otherwise the page is about the artist, not about tickets.
+ */
 export function artistPageTitle(name: string, next?: { city?: string | null; location?: string | null } | null): string {
-  if (!next) return `${name} — artiste, dates et billets`;
+  if (!next) return `${name} : biographie, concerts et actualités`;
   const place = seoCity(next.city, next.location);
   return place ? `${name} — concert à ${place}, billets` : `${name} — concert et billets`;
+}
+
+export type VenueShowLite = { title?: string | null; date?: string | null; is_permanent?: boolean | null };
+
+/**
+ * Venue page title, without the "| Temba" suffix (the page shell adds it).
+ * With an upcoming date: "{Nom} à {Ville} — événements et billets".
+ * Without one: "{Nom} : concerts, soirées et billets à {Ville}".
+ */
+export function venuePageTitle(name: string, city?: string | null, hasUpcoming = false): string {
+  const c = String(city ?? "").trim();
+  if (hasUpcoming) return `${name}${c ? ` à ${c}` : ""} — événements et billets`;
+  return `${name} : concerts, soirées et billets${c ? ` à ${c}` : ""}`;
+}
+
+/**
+ * Meta description for a venue with no upcoming date: names the last event
+ * held there (real data only) and invites people to follow the agenda.
+ * At most 155 characters.
+ */
+export function venueNoUpcomingDescription(name: string, city?: string | null, last?: VenueShowLite | null): string {
+  const c = String(city ?? "").trim();
+  const where = `${name}${c ? ` (${c})` : ""}`;
+  const title = String(last?.title ?? "").replace(/\s+/g, " ").trim();
+  if (title) {
+    const when = last?.is_permanent ? "" : frDay(last?.date);
+    return clampMetaDescription(
+      `Dernier événement à ${where} : « ${title} »${when ? `, le ${when}` : ""}. Suivez l’agenda du lieu sur Temba pour ne rater aucune date.`
+    );
+  }
+  return clampMetaDescription(
+    `Concerts, soirées et événements à ${where}. Suivez l’agenda du lieu sur Temba : les prochaines dates et les billets en FCFA y sont publiés.`
+  );
 }

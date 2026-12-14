@@ -5,6 +5,11 @@
  * Rules (Temba):
  * - A price of 0, or no price, is NOT free. Such tickets get no Offer at all,
  *   and the event gets no `offers` block when no ticket has a real price.
+ * - Honest offers: a ticket tier is an Offer only while its sales are on
+ *   (`sales_enabled === true`, the same rule as the buyer's ticket panel).
+ *   Sales off, paused or not yet configured: no Offer, so Google never shows a
+ *   buyable ticket that cannot be bought. Every Offer carries a real
+ *   `availability` (InStock or SoldOut) and a `validFrom`.
  * - Only real database fields. Nothing is guessed.
  * - Dates carry the event's UTC offset (Africa/Ouagadougou is +00:00).
  * - Only dated events are marked up as `Event`. Permanent attractions (zoo,
@@ -47,6 +52,12 @@ export type JsonLdEventInput = {
   price?: number | string | null;
   is_permanent?: boolean | null;
   status?: string | null;
+  /** events.sales_start_date (date): day ticket sales open. */
+  sales_start_date?: string | null;
+  /** events.published_date (timestamptz): when the listing went online. */
+  published_date?: string | null;
+  /** events.created_at (timestamptz). */
+  created_at?: string | null;
   ticket_types?: JsonLdTicket[] | null;
 };
 
@@ -149,10 +160,36 @@ export function formatFcfa(amount: number): string {
   return `${String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} F CFA`;
 }
 
-function offerAvailability(t: JsonLdTicket): string | undefined {
-  if (t.sales_enabled === false) return undefined;
-  if (t.available === 0) return "https://schema.org/SoldOut";
-  return "https://schema.org/InStock";
+/**
+ * schema.org availability of a ticket tier, or undefined when the tier must not
+ * be an Offer (sales off, or stock unknown). Same rule as EventTicketPanel:
+ * sales_enabled === true, then available > 0 is on sale and 0 is sold out.
+ */
+export function offerAvailability(t: JsonLdTicket): string | undefined {
+  if (t.sales_enabled !== true) return undefined;
+  const available = Number(t.available);
+  if (t.available === null || t.available === undefined || !Number.isFinite(available)) return undefined;
+  return available > 0 ? "https://schema.org/InStock" : "https://schema.org/SoldOut";
+}
+
+/**
+ * Offer.validFrom: the day sales open (events.sales_start_date), else the day
+ * the listing was published (published_date), else its creation (created_at).
+ * Only real columns. Date-only values become midnight in the event's zone.
+ */
+export function offerValidFrom(event: JsonLdEventInput, timeZone?: string | null): string | undefined {
+  for (const raw of [event.sales_start_date, event.published_date, event.created_at]) {
+    const value = String(raw ?? "").trim();
+    if (!value) continue;
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value)) {
+      const ms = Date.parse(value.replace(" ", "T"));
+      if (!Number.isNaN(ms)) return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+      continue;
+    }
+    const ymd = ymdOf(value);
+    if (ymd) return isoLocal(ymd, "00:00", timeZone);
+  }
+  return undefined;
 }
 
 /** schema.org TouristAttraction for permanent places (no dates, no offers). */
@@ -201,7 +238,9 @@ export function buildEventJsonLd(event: JsonLdEventInput, extras: JsonLdExtras):
       if (end) {
         const endYmd = lastStart && end <= lastStart ? addDay(lastYmd) : lastYmd;
         endDate = isoLocal(endYmd, end, tz);
-      } else if (activeDates.length > 1) {
+      } else {
+        // Several days: the last day. One day without an end time: that same
+        // day (date-only, so no clock time is invented).
         endDate = lastYmd;
       }
     }
@@ -209,31 +248,33 @@ export function buildEventJsonLd(event: JsonLdEventInput, extras: JsonLdExtras):
 
   // No date at all: not an Event for Google. No markup rather than a broken one.
   if (!startDate) return null;
+  // A single day without an end time ends that same day (date-only).
+  if (!endDate) endDate = ymdOf(first?.date) ?? ymdOf(event.date) ?? undefined;
 
   const currency = (event.currency || "XOF").toUpperCase();
-  const tickets = (event.ticket_types ?? []).filter((t) => realPrice(t.price) !== null);
-  const offers = tickets.length
-    ? tickets.map((t) => {
+  // Offers only for tiers that are really on sale (or sold out) with a real
+  // price. Sales off, no ticket tier, or an unpublished event: no `offers`.
+  const validFrom = offerValidFrom(event, tz);
+  const published = !event.status || String(event.status).toUpperCase() === "PUBLISHED";
+  const offerList = published
+    ? (event.ticket_types ?? []).flatMap((t) => {
+        const price = realPrice(t.price);
         const availability = offerAvailability(t);
-        return {
-          "@type": "Offer",
-          url: extras.url,
-          name: String(t.name ?? "").trim() || undefined,
-          price: realPrice(t.price),
-          priceCurrency: currency,
-          ...(availability ? { availability } : {}),
-        };
-      })
-    : (event.ticket_types ?? []).length === 0 && realPrice(event.price) !== null
-      ? [
+        if (price === null || !availability) return [];
+        return [
           {
             "@type": "Offer",
             url: extras.url,
-            price: realPrice(event.price),
+            name: String(t.name ?? "").trim() || undefined,
+            price,
             priceCurrency: currency,
+            availability,
+            ...(validFrom ? { validFrom } : {}),
           },
-        ]
-      : undefined;
+        ];
+      })
+    : [];
+  const offers = offerList.length ? offerList : undefined;
 
   const venueName = String(extras.venue?.name || event.location || "").trim();
   const street = String(event.address || extras.venue?.address || "").trim();
