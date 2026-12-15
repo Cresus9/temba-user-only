@@ -26,6 +26,7 @@ export type Candidate = {
   event_city: string | null;
   has_push_token: boolean;
   covered_by_app_pipeline: boolean; // the in-app push pipeline already handles this checkout
+  push_allowed?: boolean; // notification preference "push" (missing = not allowed)
 };
 
 export type ReminderConfig = {
@@ -89,6 +90,18 @@ export function buyerKey(c: Pick<Candidate, "user_id" | "email">): string {
   return c.user_id ? "u:" + c.user_id : "e:" + (c.email || "").trim().toLowerCase();
 }
 
+/**
+ * Every identity a checkout is known by: the account (u:) and the address (e:). The same person checking out
+ * once signed in and once as a guest shares the address, so both keys are tracked and either match counts.
+ */
+export function buyerKeys(c: Pick<Candidate, "user_id" | "email">): string[] {
+  const keys: string[] = [];
+  if (c.user_id) keys.push("u:" + c.user_id);
+  const e = (c.email || "").trim().toLowerCase();
+  if (e) keys.push("e:" + e);
+  return keys;
+}
+
 /** Local hour (0-23) in Ouagadougou for the given instant. */
 export function localHour(now: Date, tz = TIME_ZONE): number {
   const h = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(now);
@@ -117,17 +130,21 @@ export function planReminders(candidates: Candidate[], cfg: ReminderConfig, now:
       skipped.push({ order_id: c.order_id, reason: "outside_age_window" });
       continue;
     }
+    const keys = buyerKeys(c);
     if (c.covered_by_app_pipeline) {
+      // The app pipeline reminds this buyer about this newer checkout: reserve the buyer so an older,
+      // uncovered checkout of the same buyer is not reminded by us as well.
+      for (const k of keys) seen.add(k);
       skipped.push({ order_id: c.order_id, reason: "handled_by_app_push_pipeline" });
       continue;
     }
     const key = buyerKey(c);
-    if (seen.has(key)) {
+    if (keys.some((k) => seen.has(k))) {
       skipped.push({ order_id: c.order_id, reason: "buyer_already_planned_this_run" });
       continue;
     }
     let channel: Channel | null = null;
-    if (cfg.pushEnabled && c.user_id && c.has_push_token && !isQuietHour(hour)) channel = "push";
+    if (cfg.pushEnabled && c.user_id && c.has_push_token && c.push_allowed === true && !isQuietHour(hour)) channel = "push";
     else if (cfg.emailEnabled && c.email) channel = "email";
     if (!channel) {
       skipped.push({ order_id: c.order_id, reason: c.email || c.has_push_token ? "channel_disabled_or_quiet_hours" : "no_contact" });
@@ -137,7 +154,7 @@ export function planReminders(candidates: Candidate[], cfg: ReminderConfig, now:
       skipped.push({ order_id: c.order_id, reason: "per_run_cap" });
       continue;
     }
-    seen.add(key);
+    for (const k of keys) seen.add(k);
     send.push({ order_id: c.order_id, user_id: c.user_id, event_id: c.event_id, channel, to: channel === "email" ? c.email!.trim().toLowerCase() : null, buyerKey: key, candidate: c });
   }
   return { send, skipped };
