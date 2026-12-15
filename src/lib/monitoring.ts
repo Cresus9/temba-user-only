@@ -6,7 +6,8 @@
 // named checkout funnel events sent through captureEvent (see checkoutAnalytics.ts),
 // plus $pageview on every React Router navigation (see pageAnalytics.ts) and
 // $pageleave when the visitor leaves the tab.
-// Click autocapture, session replay, surveys and heatmaps stay off.
+// Session replay is off by default and only runs on checkout / payment / free-claim
+// pages (see checkoutReplay.ts). Click autocapture, surveys and heatmaps stay off.
 //
 // VITE_POSTHOG_HOST must match the region of the PostHog project
 // (US: https://us.i.posthog.com, the Temba project; EU: https://eu.i.posthog.com).
@@ -64,7 +65,34 @@ export function initMonitoring(): void {
         capture_dead_clicks: false,
         rageclick: false,
         capture_performance: false,
+        // Replay never starts on its own: checkoutReplay.ts starts it when the
+        // buyer enters a checkout route and stops it when they leave.
         disable_session_recording: true,
+        session_recording: {
+          // Every input value is masked (phone, e-mail, name, password, OTP...).
+          maskAllInputs: true,
+          // Every piece of text on the page is masked too, so buyer details shown
+          // as text (e-mail on the claim success screen, order codes...) never
+          // appear in a recording. Layout, clicks, scrolling and errors stay visible.
+          maskTextSelector: '*',
+          // Ticket QR codes are SVG drawings: block every SVG (QR codes and
+          // icons) so a ticket cannot be copied from a recording.
+          blockSelector: 'svg',
+          // Links to a guest ticket carry its secret token.
+          maskAttributeFn: (name, value) =>
+            name.toLowerCase() === 'href' && /\/(guest\/tickets|verify|verify-order)\//.test(value)
+              ? value.replace(/\/(guest\/tickets|verify|verify-order)\/[^/?#]+/, '/$1/***')
+              : value,
+          // No network headers or bodies, whatever the project setting says.
+          recordHeaders: false,
+          recordBody: false,
+          captureCanvas: { recordCanvas: false },
+        },
+        // No console logs inside recordings, whatever the project setting says.
+        enable_recording_console_log: false,
+        // Mask token / e-mail style query parameters in recorded URLs.
+        mask_personal_data_properties: true,
+        custom_personal_data_properties: ['token', 'guest', 'email', 'phone'],
         disable_surveys: true,
         disable_web_experiments: true,
         advanced_disable_feature_flags: true,
@@ -106,4 +134,18 @@ export function captureEvent(name: string, properties?: Record<string, unknown>)
  */
 export function capturePageview(properties?: Record<string, unknown>): void {
   withClient((posthog) => posthog.capture('$pageview', properties));
+}
+
+/** Start session replay (checkout routes only). Safe no-op when PostHog is not configured. */
+export function startSessionReplay(): void {
+  withClient((posthog) => {
+    if (!posthog.sessionRecordingStarted()) posthog.startSessionRecording();
+  });
+}
+
+/** Stop session replay. Safe no-op when PostHog is not configured or replay is not running. */
+export function stopSessionReplay(): void {
+  withClient((posthog) => {
+    if (posthog.sessionRecordingStarted()) posthog.stopSessionRecording();
+  });
 }
