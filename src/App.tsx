@@ -14,6 +14,7 @@ import { useEvents } from './context/EventContext';
 import { imageCacheWarmer } from './utils/imageCacheWarmer';
 import { trackPageView } from './lib/metaPixel';
 import { trackRoutePageview } from './lib/pageAnalytics';
+import { updateCheckoutReplay } from './lib/checkoutReplay';
 
 function PageTransition({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -51,6 +52,15 @@ function PostHogPageViews() {
   return null;
 }
 
+/** PostHog session replay only while on checkout / payment / claim pages (no UI). */
+function PostHogCheckoutReplay() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    updateCheckoutReplay(pathname);
+  }, [pathname]);
+  return null;
+}
+
 function App() {
   const { featuredEvents } = useEvents();
   const { pathname } = useLocation();
@@ -80,6 +90,7 @@ function App() {
       <div className="flex min-h-screen min-w-0 flex-col bg-paper">
         <MetaPixel />
         <PostHogPageViews />
+        <PostHogCheckoutReplay />
         <ReferralQueryCapture />
         {!bareAuth && !focusedCheckout && !openInAppPage && <AppBanner />}
         {!bareAuth && !focusedCheckout && <Navbar />}
