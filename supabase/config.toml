@@ -89,3 +89,6 @@ verify_jwt = false
 # Notification queue worker — called by pg_cron, auth via x-worker-secret header (NOTIF_WORKER_SECRET)
 [functions.notification-worker]
 verify_jwt = false
+
+[functions.send-checkout-reminders]
+verify_jwt = false

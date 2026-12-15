@@ -42,6 +42,7 @@ const EXACT_ROUTES = [
   "/dev/compte",
   "/dev/billets-recus",
   "/find-tickets",
+  "/rappels/desabonnement",
   "/payment/success",
   "/payment/cancelled",
   "/dashboard",
