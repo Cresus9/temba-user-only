@@ -72,6 +72,7 @@ const GuestOrderVerification = lazyWithRetry(() => import('../components/checkou
 const GuestTickets = lazyWithRetry(() => import('../pages/GuestTickets'));
 const FindGuestTickets = lazyWithRetry(() => import('../pages/FindGuestTickets'));
 const FreeTicketClaim = lazyWithRetry(() => import('../pages/FreeTicketClaim'));
+const ReminderUnsubscribe = lazyWithRetry(() => import('../pages/ReminderUnsubscribe'));
 const WhatsAppShare = lazyWithRetry(() => import('../pages/WhatsAppShare'));
 const ReferralLanding = lazyWithRetry(() => import('../pages/ReferralLanding'));
 const ReferralProgram = lazyWithRetry(() => import('../pages/profile/ReferralProgram'));
@@ -169,6 +170,7 @@ export default function AppRoutes() {
         {/* Guest Routes */}
         <Route path="/find-tickets" element={<FindGuestTickets />} />
         <Route path="/billet-offert/:slug" element={<FreeTicketClaim />} />
+        <Route path="/rappels/desabonnement" element={<ReminderUnsubscribe />} />
         <Route path="/verify/:token" element={<GuestTicketVerification />} />
         <Route path="/verify-order/:token" element={<GuestOrderVerification />} />
         <Route path="/guest/tickets/:token" element={<GuestTickets />} />
