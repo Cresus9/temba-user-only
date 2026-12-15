@@ -25,6 +25,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { EMAIL_FROM } from "../_shared/email.ts";
 import {
   type Candidate,
+  type Channel,
   type Planned,
   emailHtml,
   emailSubject,
@@ -104,7 +105,9 @@ async function sendPush(p: Planned): Promise<{ ok: boolean; id?: string; error?:
   });
   const body: any = await res.json().catch(() => ({}));
   if (!res.ok) return { ok: false, error: "onesignal_" + res.status + ":" + JSON.stringify(body).slice(0, 200) };
-  return { ok: true, id: body?.id };
+  // OneSignal answers 200 with no id (and an errors field) when no subscribed device was reached.
+  if (!body?.id) return { ok: false, error: "onesignal_no_recipient:" + JSON.stringify(body?.errors ?? {}).slice(0, 200) };
+  return { ok: true, id: body.id };
 }
 
 /** WhatsApp hook: intentionally not implemented. Needs the dedicated number + approved template (never Thierry's personal number). */
@@ -200,18 +203,38 @@ serve(async (req) => {
         status: "sending",
       });
       if (claimErr) {
-        results.push({ order_id: p.order_id, status: "skipped", reason: claimErr.code === "23505" ? "already_logged" : "log_failed" });
-        continue;
+        let reclaimed = false;
+        if (claimErr.code === "23505") {
+          // A previous run claimed this order and stopped before recording the result (row stuck in 'sending').
+          // The SQL only returns such orders again after 10 minutes; take the claim over atomically.
+          const staleBefore = new Date(Date.now() - 10 * 60_000).toISOString();
+          const { data: taken } = await supabase.from("checkout_reminder_log")
+            .update({ status: "sending", channel: p.channel, sent_at: new Date().toISOString() })
+            .eq("order_id", p.order_id).eq("status", "sending").lt("sent_at", staleBefore)
+            .select("order_id");
+          reclaimed = Array.isArray(taken) && taken.length === 1;
+        }
+        if (!reclaimed) {
+          results.push({ order_id: p.order_id, status: "skipped", reason: claimErr.code === "23505" ? "already_logged" : "log_failed" });
+          continue;
+        }
       }
-      const out = p.channel === "email" ? await sendEmail(p, secret) : p.channel === "push" ? await sendPush(p) : { ok: false, error: "channel_not_supported" };
+      let channel: Channel = p.channel;
+      let out = channel === "email" ? await sendEmail(p, secret) : channel === "push" ? await sendPush(p) : { ok: false, error: "channel_not_supported" };
+      if (!out.ok && channel === "push" && cfg.emailEnabled && p.candidate.email) {
+        // Push did not reach the buyer: fall back to email when email reminders are on.
+        channel = "email";
+        out = await sendEmail({ ...p, channel: "email", to: p.candidate.email.trim().toLowerCase() }, secret);
+        if (out.ok) await supabase.from("checkout_reminder_log").update({ channel: "email", email: p.candidate.email.trim().toLowerCase() }).eq("order_id", p.order_id);
+      }
       if (out.ok) {
         await supabase.from("checkout_reminder_log").update({ status: "sent", provider_id: out.id ?? null, sent_at: new Date().toISOString() }).eq("order_id", p.order_id);
-        results.push({ order_id: p.order_id, channel: p.channel, status: "sent" });
+        results.push({ order_id: p.order_id, channel, status: "sent" });
       } else {
         // Nothing left the building: free the order so the next run (still inside the window) can retry.
         await supabase.from("checkout_reminder_log").delete().eq("order_id", p.order_id);
         console.error("[send-checkout-reminders] send failed", p.order_id, out.error);
-        results.push({ order_id: p.order_id, channel: p.channel, status: "failed", error: out.error });
+        results.push({ order_id: p.order_id, channel, status: "failed", error: out.error });
       }
     }
     return json({ status: "ok", candidates: (cands ?? []).length, sent: results.filter((r) => r.status === "sent").length, results, skipped: plan.skipped });

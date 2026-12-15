@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseConfig, planReminders, reminderUrl, formatEventDay, emailHtml, emailText, emailSubject, pushCopy,
+  buyerKeys, parseConfig, planReminders, reminderUrl, formatEventDay, emailHtml, emailText, emailSubject, pushCopy,
   unsubSignature, verifyUnsub, unsubscribeLinks, b64urlDecode, isQuietHour, maskEmail, DEFAULT_CONFIG,
   type Candidate, type ReminderConfig,
 } from './checkoutReminder.ts';
@@ -12,7 +12,7 @@ const cand = (o: Partial<Candidate> = {}): Candidate => ({
   order_id: 'o1', user_id: null, event_id: 'ev1', created_at: minutesAgo(45), status: 'CANCELLED', total: 5000,
   email: 'a@example.com', event_title: 'Festival de la Zone 1', event_slug: 'zone-1', event_image: null,
   event_day: '2026-12-19', event_venue: 'Place de la Nation', event_city: 'Ouagadougou',
-  has_push_token: false, covered_by_app_pipeline: false, ...o,
+  has_push_token: false, covered_by_app_pipeline: false, push_allowed: true, ...o,
 });
 const ON: ReminderConfig = { ...DEFAULT_CONFIG, emailEnabled: true, pushEnabled: true, dryRun: false };
 
@@ -141,4 +141,39 @@ test('push copy and masking', () => {
   assert.equal(pushCopy(cand()).title, 'Votre panier vous attend');
   assert.ok(!/gratuit/i.test(pushCopy(cand({ total: 0 })).message));
   assert.equal(maskEmail('jean@example.com'), 'j***@example.com');
+});
+
+// ---- Bugbot review fixes (PR #71) ----
+test('bugbot: signed-in and guest checkouts of the same person (same email) count as one buyer in a run', () => {
+  const account = cand({ order_id: 'acct', user_id: 'u1', email: 'jean@example.com', created_at: minutesAgo(40) });
+  const guest = cand({ order_id: 'guest', user_id: null, email: 'Jean@Example.com', created_at: minutesAgo(60) });
+  const r = planReminders([guest, account], ON, NOW);
+  assert.deepEqual(r.send.map((s) => s.order_id), ['acct']);
+  assert.equal(r.skipped[0].reason, 'buyer_already_planned_this_run');
+  assert.deepEqual(buyerKeys(account), ['u:u1', 'e:jean@example.com']);
+});
+test('bugbot: a checkout covered by the app pipeline reserves the buyer, so an older checkout is not reminded too', () => {
+  const newerCovered = cand({ order_id: 'new', user_id: 'u1', email: 'a@example.com', covered_by_app_pipeline: true, created_at: minutesAgo(35) });
+  const olderOpen = cand({ order_id: 'old', user_id: 'u1', email: 'a@example.com', created_at: minutesAgo(70) });
+  const r = planReminders([olderOpen, newerCovered], ON, NOW);
+  assert.equal(r.send.length, 0);
+  assert.deepEqual(r.skipped.map((s) => s.reason).sort(), ['buyer_already_planned_this_run', 'handled_by_app_push_pipeline']);
+});
+test('bugbot: covered checkout also reserves a guest identity sharing the email', () => {
+  const covered = cand({ order_id: 'new', user_id: 'u1', email: 'a@example.com', covered_by_app_pipeline: true, created_at: minutesAgo(35) });
+  const guestOlder = cand({ order_id: 'old', user_id: null, email: 'a@example.com', created_at: minutesAgo(70) });
+  assert.equal(planReminders([guestOlder, covered], ON, NOW).send.length, 0);
+});
+test('bugbot: push is not used when the user turned push off; email is used instead', () => {
+  const c = cand({ user_id: 'u1', has_push_token: true, push_allowed: false });
+  assert.equal(planReminders([c], ON, NOW).send[0].channel, 'email');
+  assert.equal(planReminders([{ ...c, email: null }], ON, NOW).send.length, 0);
+});
+test('bugbot: missing push_allowed (old SQL without the column) never selects push', () => {
+  const c = cand({ user_id: 'u1', has_push_token: true });
+  delete (c as { push_allowed?: boolean }).push_allowed;
+  assert.equal(planReminders([c], ON, NOW).send[0].channel, 'email');
+});
+test('push is used when the user allows push', () => {
+  assert.equal(planReminders([cand({ user_id: 'u1', has_push_token: true, push_allowed: true })], ON, NOW).send[0].channel, 'push');
 });
