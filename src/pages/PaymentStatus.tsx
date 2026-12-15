@@ -9,6 +9,7 @@ import { postEdgeFunctionAnon } from '../lib/payments/edge';
 import { waitForPawaPayPaymentTerminal } from '../lib/payments/pawapayWatcher';
 import { guestRedirectForOrder } from '../services/guestTicketService';
 import { consumeAttributionOnPaidOrder } from '../utils/referralStorage';
+import { trackOrderCompleted } from '../lib/pageAnalytics';
 
 /** Temba support line on WhatsApp (same link as the footer and the Support page). */
 const SUPPORT_WHATSAPP = 'https://wa.me/22674750815';
@@ -75,6 +76,12 @@ export default function PaymentStatus() {
     setMessage(msg);
   };
 
+
+  // PostHog funnel step: payment confirmed (once per order).
+  useEffect(() => {
+    if (phase !== 'success') return;
+    trackOrderCompleted({ orderId, source: 'payment_status' });
+  }, [phase, orderId]);
 
   useEffect(() => {
     if (phase !== 'success') return;

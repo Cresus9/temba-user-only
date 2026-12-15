@@ -25,6 +25,7 @@ import {
   type GuestTicketRow,
 } from '../services/guestTicketService';
 import { trackPurchase } from '../lib/metaPixel';
+import { trackOrderCompleted } from '../lib/pageAnalytics';
 import { recallOrderSeance, ticketSeances, type TicketSeance } from '../services/cinemaService';
 
 interface Ticket {
@@ -125,6 +126,19 @@ export default function EnhancedBookingConfirmation() {
       createdAt: orderSummary?.booking_date,
     });
   }, [bookingId, tickets.length, firstTicket?.event?.id, orderSummary?.total_amount, orderSummary?.currency, orderSummary?.booking_date]);
+
+  // PostHog funnel step: order completed (once per order, also covers free orders).
+  useEffect(() => {
+    if (!bookingId || tickets.length === 0) return;
+    trackOrderCompleted({
+      orderId: bookingId,
+      eventId: firstTicket?.event?.id,
+      amount: orderSummary?.total_amount,
+      currency: orderSummary?.currency,
+      numItems: tickets.length,
+      source: 'booking_confirmation',
+    });
+  }, [bookingId, tickets.length, firstTicket?.event?.id, orderSummary?.total_amount, orderSummary?.currency]);
 
   const pageTitle = firstTicket
     ? `Confirmation – ${firstTicket.event.title}`

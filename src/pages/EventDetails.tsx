@@ -22,6 +22,7 @@ import toast from 'react-hot-toast';
 import { Event } from '../types/event';
 import { canonicalEventTarget, eventPublicPath, eventPublicUrl, isEventUuid } from '../utils/eventPath';
 import { trackViewContent } from '../lib/metaPixel';
+import { trackEventPageViewed } from '../lib/pageAnalytics';
 import { ARTIST_ROLE_FR } from '../utils/artistSeo';
 import PageSEO from '../components/SEO/PageSEO';
 import NotFound from './NotFound';
@@ -96,6 +97,17 @@ export default function EventDetails() {
     viewedContent.current = key;
     trackViewContent({ eventId: event.id, value, currency: event.currency });
   }, [event?.id, event?.currency, event?.ticket_types]);
+
+  // PostHog funnel step: the event page was viewed (once per event).
+  useEffect(() => {
+    if (!event?.id) return;
+    trackEventPageViewed({
+      pathname: route.pathname,
+      eventId: event.id,
+      slug: event.slug,
+      title: event.title,
+    });
+  }, [event?.id, event?.slug, event?.title, route.pathname]);
 
   useEffect(() => {
     const fetchEvent = async () => {
