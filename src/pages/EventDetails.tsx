@@ -53,6 +53,30 @@ interface EventDate {
   tickets_sold?: number | null;
 }
 
+// Organizer logo in the "Organisateur" card: shows organizer_profiles.logo_url
+// (or public_profiles.avatar_url for organizers without a business profile),
+// and falls back to the initial if there is no logo or the image fails to load.
+function OrganizerAvatar({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [logoUrl]);
+  const showLogo = Boolean(logoUrl) && !failed;
+  return (
+    <span className={`grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full border border-line font-display text-[18px] font-bold ${showLogo ? 'bg-white' : 'bg-surf'}`}>
+      {showLogo ? (
+        <img
+          src={logoUrl as string}
+          alt={name}
+          className="h-full w-full object-contain"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        name.charAt(0)
+      )}
+    </span>
+  );
+}
+
 export default function EventDetails() {
   const { id, eventId } = useParams<{ id?: string; eventId?: string }>();
   const eventIdOrSlug = eventId || id;
@@ -657,8 +681,8 @@ export default function EventDetails() {
               <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Organisateur</h2>
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="flex items-center gap-3">
-                  <span className="grid h-12 w-12 place-items-center rounded-full bg-surf font-display text-[18px] font-bold">{org.business_name.charAt(0)}</span>
-                  <span><b className="block">{org.business_name}</b><span className="text-[14px] text-ink-3">Organisé par</span></span>
+                  <OrganizerAvatar name={org.business_name} logoUrl={org.logo_url} />
+                  <span><b className="block">{org.business_name}</b><span className="text-[14px] text-ink-3">{org.verified ? 'Organisateur vérifié' : 'Organisateur'}</span></span>
                 </p>
                 {org.slug && <Link to={`/organizers/${org.slug}`} className="text-[14px] font-semibold text-brand">Voir ses événements</Link>}
               </div>
