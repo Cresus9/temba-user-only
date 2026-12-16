@@ -67,7 +67,7 @@
       t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
       document,'script','https://connect.facebook.net/en_US/fbevents.js');
       fbq('init', '1646664936924509');
-      fbq('track', 'PageView');
+      if (!/^\/t\//.test(location.pathname)) fbq('track', 'PageView'); // never send ticket-link tokens to Meta
       window.__tembaFbPath = location.pathname;
       }
     </script>

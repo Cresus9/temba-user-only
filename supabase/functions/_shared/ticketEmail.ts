@@ -36,7 +36,7 @@ function clock(value?: string | null) {
   return match ? `${match[1]}:${match[2]}` : "";
 }
 
-function formatWhen(date: string, time: string | null, zone: string) {
+export function formatWhen(date: string, time: string | null, zone: string) {
   const day = date.split("T")[0];
   const [y, m, d] = day.split("-").map(Number);
   const anchor = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12));

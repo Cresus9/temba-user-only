@@ -146,6 +146,14 @@ remote_images = [
     Cache-Control = "public, max-age=0, must-revalidate"
 
 # Deep linking files for mobile apps
+# Per-order ticket links: the token must not leak through the Referer, and the pages are private.
+[[headers]]
+  for = "/t/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+
 [[headers]]
   for = "/.well-known/assetlinks.json"
   [headers.values]

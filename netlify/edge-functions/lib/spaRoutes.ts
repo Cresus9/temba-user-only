@@ -70,6 +70,7 @@ const ONE_SEGMENT_PREFIXES = [
   "/verify",
   "/verify-order",
   "/guest/tickets",
+  "/t",
   "/billet-offert",
   "/w",
   "/payment",
