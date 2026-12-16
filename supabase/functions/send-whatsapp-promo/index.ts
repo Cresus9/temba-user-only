@@ -57,11 +57,24 @@ Deno.serve(async (req) => {
       gate: readSendGate(undefined, (raw) => normalizeE164(raw)),
       templateName,
       templateStatus: async () => {
+        // Retried: a single slow or failed Graph read must not block (or allow) a campaign by accident.
         const url = "https://graph.facebook.com/" + apiVersion + "/" + wabaId + "/message_templates?fields=name,status,language&name=" + encodeURIComponent(templateName);
-        const res = await fetch(url, { headers: { Authorization: "Bearer " + token } });
-        const body = await res.json().catch(() => ({}));
-        const row = (body?.data || []).find((t: any) => t?.name === templateName && t?.language === PROMO_TEMPLATE_LANG);
-        return row?.status ? String(row.status) : "NOT_FOUND";
+        let last = "UNKNOWN";
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const res = await fetch(url, { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(8000) });
+            const body = await res.json().catch(() => ({}));
+            if (res.ok) {
+              const row = (body?.data || []).find((t: any) => t?.name === templateName && t?.language === PROMO_TEMPLATE_LANG);
+              return row?.status ? String(row.status) : "NOT_FOUND";
+            }
+            last = "UNKNOWN (HTTP " + res.status + ")";
+          } catch (err) {
+            last = "UNKNOWN (" + (err instanceof Error ? err.name : "error") + ")";
+          }
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        }
+        return last;
       },
       send: (body) => postMessage({ token, phoneNumberId, apiVersion }, body),
     });
