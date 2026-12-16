@@ -16,7 +16,7 @@ const CONTACT_IN = "cccccccc-0000-4000-8000-000000000001";
 const CONTACT_OUT = "cccccccc-0000-4000-8000-000000000002";
 
 /** Tiny in-memory PostgREST stand-in: records every update so tests can check what was written. */
-function fakeDb(tables: Record<string, any[]>) {
+function fakeDb(tables: Record<string, any[]>, failUpdate?: (table: string, patch: any) => boolean) {
   const updates: { table: string; patch: any }[] = [];
   const from = (table: string) => {
     const rows = (tables[table] ||= []);
@@ -44,7 +44,7 @@ function fakeDb(tables: Record<string, any[]>) {
       limit: (n: number) => ((lim = n), chain),
       range: (a: number, b: number) => ((off = a), (lim = b - a + 1), chain),
       maybeSingle: () => Promise.resolve({ data: run().data[0] ?? null, error: null }),
-      update: (p: any) => ((patch = p), chain),
+      update: (p: any) => { if (failUpdate && failUpdate(table, p)) { return { eq: () => Promise.resolve({ data: null, error: { message: "boom" } }) }; } patch = p; return chain; },
       then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
     };
     return chain;
@@ -79,8 +79,8 @@ function seed() {
   } as Record<string, any[]>;
 }
 
-function deps(tables = seed(), over: Partial<AdminDeps> = {}) {
-  const fake = fakeDb(tables);
+function deps(tables = seed(), over: Partial<AdminDeps> = {}, failUpdate?: (table: string, patch: any) => boolean) {
+  const fake = fakeDb(tables, failUpdate);
   const sent: any[] = [];
   const d: AdminDeps = {
     db: fake.db,
@@ -221,6 +221,35 @@ Deno.test("resend: a row changed since it was read is not sent twice", async () 
   ]);
   assertEquals([a.status, b.status].sort(), [200, 409]);
   assertEquals(sends, 1);
+});
+
+Deno.test("resend: a fresh queued row is being sent elsewhere (busy); a stale one can be resent", async () => {
+  const tables = seed();
+  const row = tables.whatsapp_messages.find((m) => m.id === MSG_FAILED);
+  row.status = "queued";
+  row.updated_at = "2026-12-16T06:55:00.000Z"; // 5 min before now()
+  const { d, sent } = deps(tables);
+  assertEquals((await handleAdminWhatsApp({ action: "resend", message_id: MSG_FAILED }, d)).body.error, "busy");
+  assertEquals(sent.length, 0);
+  row.updated_at = "2026-12-16T06:40:00.000Z"; // 20 min before now()
+  assertEquals((await handleAdminWhatsApp({ action: "resend", message_id: MSG_FAILED }, d)).status, 200);
+  assertEquals(sent.length, 1);
+});
+
+Deno.test("resend: the claim drops the old wamid, so a late receipt for the old attempt cannot match", async () => {
+  const tables = seed();
+  const { d } = deps(tables, { sendTicket: () => Promise.reject(new Error("send: HTTP 400 · code 131026 · undeliverable")) });
+  await handleAdminWhatsApp({ action: "resend", message_id: MSG_FAILED }, d);
+  assertEquals(tables.whatsapp_messages.find((m) => m.id === MSG_FAILED).wa_message_id, null);
+});
+
+Deno.test("resend: Meta accepted but the log write failed -> ok with log_saved false", async () => {
+  const tables = seed();
+  const { d, sent } = deps(tables, {}, (table, patch) => table === "whatsapp_messages" && patch.status === "accepted");
+  const r = await handleAdminWhatsApp({ action: "resend", message_id: MSG_FAILED }, d);
+  assertEquals(r.status, 200);
+  assertEquals(r.body.log_saved, false);
+  assertEquals(sent.length, 1);
 });
 
 Deno.test("campaigns: grouped with event title and counts", async () => {

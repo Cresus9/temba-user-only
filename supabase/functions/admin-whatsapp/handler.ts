@@ -43,6 +43,8 @@ const CHUNK = 150; // ids per .in() query
 const KINDS = ["ticket", "promo"];
 const STATUSES = ["queued", "accepted", "sent", "delivered", "read", "failed"];
 export const RESENDABLE = ["failed", "queued", "accepted", "sent"];
+/** A "queued" row younger than this is being sent right now (checkout sender or another resend): hands off. */
+export const STALE_QUEUED_MS = 10 * 60 * 1000;
 
 const ok = (body: Record<string, unknown>, status = 200): AdminResult => ({ status, body });
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}): AdminResult => ({ status, body: { error, ...extra } });
@@ -297,6 +299,8 @@ async function resend(input: any, deps: AdminDeps): Promise<AdminResult> {
   const phoneChanged = phone !== row.phone;
   // Delivered or read: only to a different number (e.g. the buyer gave the wrong one).
   if (!RESENDABLE.includes(row.status) && !phoneChanged) return fail(409, "already_delivered", { status: row.status });
+  const now = deps.now ?? (() => new Date().toISOString());
+  if (row.status === "queued" && Date.parse(now()) - Date.parse(row.updated_at || "") < STALE_QUEUED_MS) return fail(409, "busy");
   if (!deps.ticketConfig) return fail(503, "not_configured");
   if (!gateAllows(deps.gate, phone)) return fail(409, "send_disabled");
 
@@ -308,11 +312,11 @@ async function resend(input: any, deps: AdminDeps): Promise<AdminResult> {
   if (!order) return fail(404, "order_not_found");
   if (order.status !== "COMPLETED") return fail(409, "order_not_completed", { order_status: order.status });
 
-  const now = deps.now ?? (() => new Date().toISOString());
-  // Claim exactly the row we read: a double tap or a second admin cannot send twice.
+  // Claim exactly the row we read: a double tap or a second admin cannot send twice (a fresh "queued" row is
+  // refused above). The previous wamid is dropped so a late receipt for the old attempt cannot touch this row.
   const { data: claimed } = await deps.db
     .from("whatsapp_messages")
-    .update({ status: "queued", updated_at: now() })
+    .update({ status: "queued", wa_message_id: null, updated_at: now() })
     .eq("id", row.id)
     .eq("status", row.status)
     .eq("updated_at", row.updated_at)
@@ -336,18 +340,24 @@ async function resend(input: any, deps: AdminDeps): Promise<AdminResult> {
       ticketsPath: pkg.ticketsPath,
     });
     const at = now();
-    await deps.db.from("whatsapp_messages").update({
+    const accepted = {
       phone, wa_message_id: wamid, status: "accepted", sent_at: at, updated_at: at,
       delivered_at: null, read_at: null, failed_at: null, error: null,
       template_name: deps.ticketConfig.templateName,
-    }).eq("id", row.id);
+    };
+    let { error: logErr } = await deps.db.from("whatsapp_messages").update(accepted).eq("id", row.id);
+    if (logErr) ({ error: logErr } = await deps.db.from("whatsapp_messages").update(accepted).eq("id", row.id));
+    if (logErr) {
+      // The message is out (Meta accepted it): report success, but say the log could not be saved.
+      console.error("[admin-whatsapp] resend sent but log update failed", row.id, wamid, logErr?.message || logErr);
+    }
     let orderPhoneUpdated = false;
     if (phoneChanged && order.whatsapp_phone !== phone) {
       const { error: oErr } = await deps.db.from("orders").update({ whatsapp_phone: phone }).eq("id", order.id);
       orderPhoneUpdated = !oErr;
     }
     console.log("[admin-whatsapp] resend accepted", row.id, maskE164(phone), phoneChanged ? "(new number)" : "");
-    return ok({ ok: true, status: "accepted", phone: maskE164(phone), phone_changed: phoneChanged, order_phone_updated: orderPhoneUpdated });
+    return ok({ ok: true, status: "accepted", phone: maskE164(phone), phone_changed: phoneChanged, order_phone_updated: orderPhoneUpdated, log_saved: !logErr });
   } catch (err) {
     const message = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500);
     const at = now();
