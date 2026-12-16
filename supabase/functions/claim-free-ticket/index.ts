@@ -9,7 +9,9 @@
  *
  * All writes happen in the SQL function public.claim_free_ticket (one transaction, row lock,
  * one claim per phone/e-mail, hard cap). This function validates input, rate-limits, calls it
- * and e-mails the QR when an e-mail was given. Business outcomes are returned with HTTP 200
+ * and e-mails the QR when an e-mail was given. When a phone was given, the order is marked
+ * whatsapp_opt_in and the ticket is also sent on WhatsApp through the same sender as paid orders
+ * (_shared/whatsappTickets.ts: same template, kill switch, one message per order). Business outcomes are returned with HTTP 200
  * and a "status" field so the web page can show a clear state.
  *
  * Deploy only with Thierry's approval (never via deploy:functions:paris).
@@ -25,6 +27,8 @@ import {
 import { qrPng, ticketQrPayload } from "../_shared/ticketPdf.ts";
 import { redisIncrWithTtl } from "../_shared/upstash.ts";
 import { validateClaim } from "../_shared/freeTicketClaim.ts";
+import { runWhatsAppTicketsForOrder } from "../_shared/whatsappTickets.ts";
+import { normalizeE164 } from "../_shared/whatsappPhone.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -186,6 +190,29 @@ async function sendTicketEmail(opts: {
   });
 }
 
+/**
+ * Free claim made with a phone number: record the WhatsApp opt-in on the new order, then send the ticket
+ * on WhatsApp exactly like a paid order. Never throws: the ticket is already issued and shown on screen.
+ * E-mail-only claims are left untouched (no opt-in, no WhatsApp).
+ */
+async function sendClaimOnWhatsApp(supabase: any, orderId: string, phone: string): Promise<void> {
+  try {
+    const e164 = normalizeE164(phone);
+    if (!e164) return;
+    const { error } = await supabase
+      .from("orders")
+      .update({ whatsapp_opt_in: true, whatsapp_phone: e164 })
+      .eq("id", orderId);
+    if (error) {
+      console.error("[claim-free-ticket] whatsapp opt-in not recorded (ticket kept):", error.message);
+      return;
+    }
+    await runWhatsAppTicketsForOrder(supabase, orderId);
+  } catch (err) {
+    console.error("[claim-free-ticket] whatsapp failed (ticket kept):", err);
+  }
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ status: "error", error: "Méthode non autorisée" }, 405);
@@ -269,6 +296,10 @@ serve(async (req) => {
         console.error("[claim-free-ticket] email failed (ticket kept):", err);
       }
     }
+
+    // Phone claim: WhatsApp ticket message, same sender as paid orders. Awaited only when the runtime
+    // has no waitUntil; failures never change the claim result.
+    if (phone) await sendClaimOnWhatsApp(supabase, data.order_id, phone);
 
     return json({
       status: "created",

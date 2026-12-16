@@ -29,10 +29,10 @@ export async function ticketsPathFor(
   return order.user_id ? "profile/my-tickets" : "find-tickets";
 }
 
-/** The placeholder name the checkout stores when a guest gives none. */
+/** Placeholder names stored when a guest gives none ("Invité", "Invité Zone 1", "Unknown"). */
 function firstName(full?: string | null): string {
   const first = String(full || "").trim().split(/\s+/)[0] || "";
-  return /^(invit[eé]|guest)$/i.test(first) ? "" : first;
+  return /^(invit[eé]|guest|unknown)$/i.test(first) ? "" : first;
 }
 
 export async function loadTicketPackage(
