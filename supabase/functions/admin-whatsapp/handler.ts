@@ -45,6 +45,8 @@ const STATUSES = ["queued", "accepted", "sent", "delivered", "read", "failed"];
 export const RESENDABLE = ["failed", "queued", "accepted", "sent"];
 /** A "queued" row younger than this is being sent right now (checkout sender or another resend): hands off. */
 export const STALE_QUEUED_MS = 10 * 60 * 1000;
+/** updated_at of a resend that went out but could not be logged: keeps the row "queued" and never stale. */
+export const LOG_UNSAVED_AT = "2999-01-01T00:00:00.000Z";
 
 const ok = (body: Record<string, unknown>, status = 200): AdminResult => ({ status, body });
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}): AdminResult => ({ status, body: { error, ...extra } });
@@ -345,11 +347,30 @@ async function resend(input: any, deps: AdminDeps): Promise<AdminResult> {
       delivered_at: null, read_at: null, failed_at: null, error: null,
       template_name: deps.ticketConfig.templateName,
     };
-    let { error: logErr } = await deps.db.from("whatsapp_messages").update(accepted).eq("id", row.id);
-    if (logErr) ({ error: logErr } = await deps.db.from("whatsapp_messages").update(accepted).eq("id", row.id));
+    // Only while the row is still exactly as our claim left it: a webhook that already stored a receipt for the
+    // new message (it can only match once the new wamid is saved) is never moved back to "accepted".
+    const saveAccepted = async () => {
+      const { data, error } = await deps.db.from("whatsapp_messages").update(accepted)
+        .eq("id", row.id).eq("status", "queued").is("wa_message_id", null).select("id");
+      return { error, written: Array.isArray(data) && data.length > 0 };
+    };
+    let saved = await saveAccepted();
+    if (saved.error) saved = await saveAccepted();
+    let logErr: unknown = saved.error;
+    if (!logErr && !saved.written) {
+      // Nothing written and no error: either the first write did commit (response lost) or a receipt moved the row.
+      const { data: cur } = await deps.db.from("whatsapp_messages").select("wa_message_id").eq("id", row.id).maybeSingle();
+      if (cur?.wa_message_id !== wamid) logErr = "row changed before the result was saved";
+    }
     if (logErr) {
-      // The message is out (Meta accepted it): report success, but say the log could not be saved.
-      console.error("[admin-whatsapp] resend sent but log update failed", row.id, wamid, logErr?.message || logErr);
+      // The message is out (Meta accepted it): report success, but say the log could not be saved, and park the
+      // row so it cannot be resent later: it stays "queued" with an updated_at far in the future, so it never
+      // becomes a stale (resendable) queued row. Receipts for this send still land, because the webhook matches
+      // by wa_message_id.
+      console.error("[admin-whatsapp] resend sent but log update failed", row.id, wamid, (logErr as any)?.message || logErr);
+      await deps.db.from("whatsapp_messages")
+        .update({ phone, wa_message_id: wamid, status: "queued", error: "resend_log_unsaved", updated_at: LOG_UNSAVED_AT })
+        .eq("id", row.id).eq("status", "queued").is("wa_message_id", null);
     }
     let orderPhoneUpdated = false;
     if (phoneChanged && order.whatsapp_phone !== phone) {

@@ -44,7 +44,7 @@ function fakeDb(tables: Record<string, any[]>, failUpdate?: (table: string, patc
       limit: (n: number) => ((lim = n), chain),
       range: (a: number, b: number) => ((off = a), (lim = b - a + 1), chain),
       maybeSingle: () => Promise.resolve({ data: run().data[0] ?? null, error: null }),
-      update: (p: any) => { if (failUpdate && failUpdate(table, p)) { return { eq: () => Promise.resolve({ data: null, error: { message: "boom" } }) }; } patch = p; return chain; },
+      update: (p: any) => { if (failUpdate && failUpdate(table, p)) { const bad: any = { eq: () => bad, is: () => bad, select: () => Promise.resolve({ data: null, error: { message: "boom" } }), then: (res: any, rej: any) => Promise.resolve({ data: null, error: { message: "boom" } }).then(res, rej) }; return bad; } patch = p; return chain; },
       then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
     };
     return chain;
