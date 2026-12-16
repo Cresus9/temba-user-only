@@ -118,6 +118,8 @@ export function metaBrowserMatch(): { fbp?: string; fbc?: string; client_user_ag
 export function trackPageView(pathname: string) {
   const pixel = fbq();
   if (!pixel || !pathname) return;
+  // Ticket links carry a secret token in the path: never send it to Meta.
+  if (pathname.startsWith('/t/')) return;
   if (window.__tembaFbPath === pathname) return;
   window.__tembaFbPath = pathname;
   pixel('track', 'PageView');

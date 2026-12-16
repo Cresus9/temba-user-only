@@ -70,6 +70,7 @@ const NotificationDebugger = lazyWithRetry(() => import('../components/Notificat
 const GuestTicketVerification = lazyWithRetry(() => import('../components/tickets/GuestTicketVerification'));
 const GuestOrderVerification = lazyWithRetry(() => import('../components/checkout/GuestOrderVerification'));
 const GuestTickets = lazyWithRetry(() => import('../pages/GuestTickets'));
+const TicketLink = lazyWithRetry(() => import('../pages/TicketLink'));
 const FindGuestTickets = lazyWithRetry(() => import('../pages/FindGuestTickets'));
 const FreeTicketClaim = lazyWithRetry(() => import('../pages/FreeTicketClaim'));
 const ReminderUnsubscribe = lazyWithRetry(() => import('../pages/ReminderUnsubscribe'));
@@ -174,6 +175,7 @@ export default function AppRoutes() {
         <Route path="/verify/:token" element={<GuestTicketVerification />} />
         <Route path="/verify-order/:token" element={<GuestOrderVerification />} />
         <Route path="/guest/tickets/:token" element={<GuestTickets />} />
+        <Route path="/t/:token" element={<TicketLink />} />
         <Route path="/w/:slug" element={<WhatsAppShare />} />
 
         {/* Payment Routes */}

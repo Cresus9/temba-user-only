@@ -21,6 +21,7 @@ import { eventPublicPath } from '../utils/eventPath';
 import { shortPlace } from '../utils/eventGeo';
 import { calendarDayInZone, formatCalendarDate } from '../utils/formatters';
 import Logo from '../components/brand/Logo';
+import { Ticket } from '@phosphor-icons/react';
 import AuthMethodSwitch from '../components/auth/AuthMethodSwitch';
 import {
   authPanelProps,
@@ -174,6 +175,15 @@ export default function Login() {
           <Link to="/events" className="text-[14px] font-medium text-ink-2">Voir les événements</Link>
         </div>
         <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center">
+        {state?.ticketLinkSave ? (
+          <div className="mb-6 flex items-start gap-2.5 rounded-xl2 bg-[#ECECFD] p-3.5 text-[14px] text-ink-2" data-testid="ticket-link-save-banner">
+            <Ticket size={20} className="mt-0.5 shrink-0 text-brand" />
+            <p>
+              <b className="text-ink">Enregistrer vos billets.</b> Après la connexion, vous revenez à vos billets
+              {state.ticketLinkSave.eventTitle ? ' du ' + state.ticketLinkSave.eventTitle : ''}.
+            </p>
+          </div>
+        ) : null}
         <h1 className="font-display text-[36px] font-bold leading-[1.05] tracking-tight md:text-[44px]">Retrouvez<br />vos billets.</h1>
         <p className="mt-3 text-[16px] leading-relaxed text-ink-2">{loginMethod === 'email' ? 'Connectez-vous avec votre e-mail.' : 'Connectez-vous avec le numéro utilisé lors de votre achat.'}</p>
       {/* Error banner */}

@@ -64,6 +64,11 @@ const mmPhone = () => document.getElementById('checkout-mm-phone') as HTMLInputE
 const cardPhone = () => document.getElementById('guest-checkout-phone') as HTMLInputElement | null;
 const optIn = () => document.getElementById('checkout-whatsapp-optin') as HTMLInputElement | null;
 const tile = (label: RegExp) => screen.getByRole('button', { name: label });
+/** Orange Money (default) now asks for the SMS code before Payer. */
+const fillOrangeOtp = () => {
+  const otp = document.getElementById('checkout-otp') as HTMLInputElement | null;
+  if (otp) fireEvent.change(otp, { target: { value: '482915' } });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -115,6 +120,7 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
     renderForm();
     await screen.findByText('Payer avec');
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    fillOrangeOtp();
     fireEvent.click(document.getElementById('checkout-pay')!);
     await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
     expect(rpcMock).toHaveBeenCalledWith('set_order_whatsapp_opt_in', {
@@ -129,6 +135,7 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
     await screen.findByText('Payer avec');
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     fireEvent.click(optIn()!);
+    fillOrangeOtp();
     fireEvent.click(document.getElementById('checkout-pay')!);
     await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
     expect(rpcMock).not.toHaveBeenCalledWith('set_order_whatsapp_opt_in', expect.anything());
@@ -141,6 +148,7 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
     renderForm();
     await screen.findByText('Payer avec');
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    fillOrangeOtp();
     fireEvent.click(document.getElementById('checkout-pay')!);
     await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
   });

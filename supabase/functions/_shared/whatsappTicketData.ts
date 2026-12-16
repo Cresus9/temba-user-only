@@ -1,23 +1,33 @@
 // deno-lint-ignore-file no-explicit-any
 /**
- * Builds what the WhatsApp message needs for one COMPLETED order: the same ticket PDF the
- * email attaches (same builder, same QR payload) plus the short texts for the template.
- * Heavy imports (PDF, fonts) live here so the sender stays easy to test.
+ * Builds what the WhatsApp message needs for one COMPLETED order: the short texts of the approved
+ * template and the per-order ticket link (https://tembas.com/t/<token>) for the « Voir mes billets »
+ * button. The approved template has a text header, so no PDF is built or uploaded: the link page shows
+ * every ticket with the same QR the door scanner reads.
  */
-import { buildTicketPdf } from "./ticketPdf.ts";
-import { cleanVenue, clock, formatWhen, pdfAssets } from "./ticketEmail.ts";
+import { formatWhen } from "./ticketEmail.ts";
+import { getOrCreateTicketLink } from "./ticketLinks.ts";
 
 const TZ = "Africa/Ouagadougou";
 
 export type TicketPackage = {
-  pdf: Uint8Array;
-  filename: string;
   buyerName: string;
   eventTitle: string;
   dateText: string; // "samedi 19 décembre 2026" or "3 dates"
   orderRef: string;
-  ticketsPath: string; // URL button suffix
+  ticketsPath: string; // URL button suffix: "t/<token>", or the old fallback if the link cannot be made
 };
+
+/** "t/<token>" for the order, or today's suffix when the link table is unavailable (never throws). */
+export async function ticketsPathFor(
+  supabase: any,
+  order: { id: string; user_id?: string | null },
+  getLink: (supabase: any, orderId: string) => Promise<string | null> = getOrCreateTicketLink,
+): Promise<string> {
+  const token = await getLink(supabase, order.id).catch(() => null);
+  if (token) return "t/" + token;
+  return order.user_id ? "profile/my-tickets" : "find-tickets";
+}
 
 /** The placeholder name the checkout stores when a guest gives none. */
 function firstName(full?: string | null): string {
@@ -73,64 +83,16 @@ export async function loadTicketPackage(
     }
   }
 
-  const typeIds = [...new Set(tickets.map((t: any) => t.ticket_type_id).filter(Boolean))];
-  const { data: types } = typeIds.length
-    ? await supabase.from("ticket_types").select("id, name, price").in("id", typeIds)
-    : { data: [] };
-  const typeMap = new Map<string, { name?: string | null; price?: number | string | null }>(
-    ((types || []) as any[]).map((row) => [row.id, row]),
-  );
-
   const zone = event.timezone || TZ;
   const when = formatWhen(String(date || ""), time, zone);
-  const ticketWhen = (ticket: any) => {
-    const row = multiDate ? dateRows.get(ticket.event_date_id) : undefined;
-    if (!row) return null;
-    const t = row.start_time || event.time;
-    const w = formatWhen(String(row.date), t, zone);
-    return { sort: `${String(row.date).split("T")[0]} ${clock(t)}`, dateLabel: w.short.split("·")[0].trim(), timeLabel: clock(t) || "—" };
-  };
-  if (multiDate) {
-    tickets.sort((a: any, b: any) =>
-      (ticketWhen(a)?.sort || "").localeCompare(ticketWhen(b)?.sort || "") ||
-      String(a.ticket_type_id).localeCompare(String(b.ticket_type_id)));
-  }
-
-  const pdfTickets = [];
-  for (const [index, ticket] of tickets.entries()) {
-    const type = typeMap.get(ticket.ticket_type_id);
-    const perTicket = ticketWhen(ticket);
-    pdfTickets.push({
-      id: String(ticket.id),
-      name: String(type?.name || "Billet").trim(),
-      price: Number(type?.price || 0),
-      index: index + 1,
-      total: tickets.length,
-      ...(perTicket ? { dateLabel: perTicket.dateLabel, timeLabel: perTicket.timeLabel } : {}),
-    });
-  }
-
   const orderRef = String(order.id).slice(0, 8).toUpperCase();
   const buyerName = firstName(names.guestName) || firstName(names.profileName);
-  const fullName = String(names.guestName || names.profileName || "").trim();
-  const venue = cleanVenue(event.venue || event.location, event.city);
-  const pdf = await buildTicketPdf({
-    eventTitle: event.title,
-    dateLabel: when.short.split("·")[0].trim(),
-    timeLabel: clock(time) || "—",
-    venueLine: venue,
-    buyerName: /^(invit[eé]|guest)$/i.test(fullName) ? "" : fullName,
-    orderRef,
-    tickets: pdfTickets,
-  }, await pdfAssets());
 
   return {
-    pdf,
-    filename: `Temba-billets-${orderRef}.pdf`,
     buyerName,
     eventTitle: event.title,
     dateText: multiDate ? `${dateRows.size} dates` : when.long.split("·")[0].trim(),
     orderRef,
-    ticketsPath: order.user_id ? "profile/my-tickets" : "find-tickets",
+    ticketsPath: await ticketsPathFor(supabase, order),
   };
 }

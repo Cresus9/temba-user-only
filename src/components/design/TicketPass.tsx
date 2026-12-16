@@ -39,6 +39,8 @@ export interface TicketPassProps {
   transferDetail?: string | null;
   width?: number;
   className?: string;
+  /** false: a static « Billet valide » badge instead of the running clock (ticket link page). */
+  liveClock?: boolean;
   /** `phone` keeps the vertical pass even on a wide screen (auth preview). */
   layout?: 'auto' | 'web' | 'phone';
 }
@@ -74,6 +76,7 @@ export default function TicketPass({
   width = 342,
   className = '',
   layout = 'auto',
+  liveClock = true,
 }: TicketPassProps) {
   const resolvedTier = tier ?? inferTicketTier(categoryName, price);
   const head = mapHead(resolvedTier, state);
@@ -101,6 +104,7 @@ export default function TicketPass({
   }, []);
 
   useEffect(() => {
+    if (!liveClock) return undefined;
     const tick = () => {
       setClock(
         new Intl.DateTimeFormat('fr-FR', {
@@ -115,10 +119,15 @@ export default function TicketPass({
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [liveClock]);
 
   const live =
-    state === 'valid' || state === 'postponed' || state === 'offline' ? (
+    !liveClock && state === 'valid' ? (
+      <div className="flex items-center gap-1.5">
+        <span className="h-2 w-2 shrink-0 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
+        <b className="text-[12px] font-semibold text-[#0B7A52]">Billet valide</b>
+      </div>
+    ) : state === 'valid' || state === 'postponed' || state === 'offline' ? (
       <div className="flex items-center gap-2">
         <span className="h-2 w-2 shrink-0 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
         <span className="ticket-live-track relative h-2 w-[72px] overflow-hidden rounded-sm bg-[#ECECFD]">
@@ -430,7 +439,12 @@ export default function TicketPass({
           )}
         </div>
 
-        {state === 'valid' || state === 'postponed' || state === 'offline' ? (
+        {!liveClock && state === 'valid' ? (
+          <div className="mt-3 flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
+            <b className="text-[13px] font-semibold text-[#0B7A52]">Billet valide</b>
+          </div>
+        ) : state === 'valid' || state === 'postponed' || state === 'offline' ? (
           <div className="mt-3 flex items-center gap-2.5">
             <span className="h-2 w-2 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
             <span className="ticket-live-track relative h-2 w-[120px] overflow-hidden rounded-sm bg-[#ECECFD]">
@@ -438,6 +452,8 @@ export default function TicketPass({
             </span>
             <b className="font-mono text-[13px] font-semibold tabular-nums">{clock}</b>
           </div>
+        ) : !liveClock ? (
+          <p className="mt-3 h-[19px]" aria-hidden="true" />
         ) : (
           <p className={`mt-3 text-[13px] font-semibold ${state === 'cancelled' ? 'text-[#C42B25]' : 'text-ink-3'}`}>
             {state === 'scanned' && 'Utilisé · non réutilisable'}
@@ -457,7 +473,7 @@ export default function TicketPass({
               <CheckCircle size={26} weight="bold" />
             </span>
             <b className="font-display text-[18px]">Déjà scanné</b>
-            {scannedDetail ? <p className="mt-1 text-[13.5px] text-ink-2">{scannedDetail}</p> : null}
+            {scannedDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{scannedDetail || 'Ce billet a déjà été utilisé à l’entrée.'}</p> : null}
           </div>
         )}
         {state === 'transferred' && (
@@ -466,7 +482,7 @@ export default function TicketPass({
               <PaperPlaneTilt size={26} weight="bold" />
             </span>
             <b className="font-display text-[18px]">Transféré</b>
-            {transferDetail ? <p className="mt-1 text-[13.5px] text-ink-2">{transferDetail}</p> : null}
+            {transferDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{transferDetail || 'Ce billet a été transféré. Son QR n’est plus valable ici.'}</p> : null}
           </div>
         )}
         {state === 'cancelled' && (

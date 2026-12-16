@@ -6,16 +6,20 @@
  *  - NEVER throws and never blocks the order or the ticket email.
  *  - Silent no-op unless WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TEMPLATE_NAME are set.
  *    With no env vars it does not even query the database.
+ *  - Kill switch: unless WHATSAPP_SEND_ENABLED=true, only numbers in WHATSAPP_TEST_ALLOWLIST get a message
+ *    (checked before anything is written, so a skipped buyer can still be sent later).
  *  - Sends only when orders.whatsapp_opt_in is true (set by the checkout via set_order_whatsapp_opt_in).
  *    If the migration is not applied yet (missing column or table) it is also a no-op.
  *  - At most one message per order: a whatsapp_messages row (unique order_id) is claimed first.
  *    A failure is recorded on that row and is NOT retried automatically.
  */
 import {
+  gateAllows,
+  readSendGate,
   readWhatsAppConfig,
   sendTicketTemplate,
-  uploadPdfMedia,
   type FetchLike,
+  type SendGate,
   type WhatsAppConfig,
 } from "./whatsappCloud.ts";
 import { maskE164, normalizeE164, toWaId } from "./whatsappPhone.ts";
@@ -28,6 +32,7 @@ export type WhatsAppOutcome =
 
 export type WhatsAppDeps = {
   config?: WhatsAppConfig | null;
+  gate?: SendGate;
   fetchFn?: FetchLike;
   loadPackage?: (
     supabase: any,
@@ -44,7 +49,7 @@ function shortError(err: unknown): string {
 }
 
 async function defaultLoadPackage(supabase: any, order: any, names: any) {
-  // Imported lazily: the PDF stack is only loaded when a message is really going out.
+  // Imported lazily: only loaded when a message is really going out.
   const { loadTicketPackage } = await import("./whatsappTicketData.ts");
   return loadTicketPackage(supabase, order, names);
 }
@@ -58,6 +63,9 @@ export async function sendWhatsAppTicketsForPayment(
   try {
     const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
     if (!config) return skip("not_configured");
+    const gate = deps.gate ?? readSendGate(undefined, (raw) => normalizeE164(raw));
+    // Switched off with an empty allowlist: do not even read the database.
+    if (!gate.enabled && gate.allowlist.length === 0) return skip("send_disabled");
 
     const { data: payment, error: payErr } = await supabase
       .from("payments")
@@ -95,6 +103,9 @@ export async function sendWhatsAppTicketsForPayment(
       normalizeE164((meta as any).phone);
     if (!phone) return skip("no_valid_phone");
 
+    // Kill switch, before the claim row: nothing is written for a buyer who is not allowed yet.
+    if (!gateAllows(gate, phone)) return skip("send_disabled");
+
     // Claim: the unique order_id makes a retry or a parallel call a no-op.
     const { error: claimErr } = await supabase
       .from("whatsapp_messages")
@@ -106,17 +117,13 @@ export async function sendWhatsAppTicketsForPayment(
     const pkg = await load(supabase, order, { guestName: guest?.name, profileName: profile?.name });
     if (!pkg) throw new Error("no tickets to send");
 
-    const mediaId = await uploadPdfMedia(config, pkg.pdf, pkg.filename, deps.fetchFn);
     const waMessageId = await sendTicketTemplate(
       config,
       {
         to: toWaId(phone),
-        mediaId,
-        filename: pkg.filename,
         buyerName: pkg.buyerName,
         eventTitle: pkg.eventTitle,
         dateText: pkg.dateText,
-        orderRef: pkg.orderRef,
         ticketsPath: pkg.ticketsPath,
       },
       deps.fetchFn,

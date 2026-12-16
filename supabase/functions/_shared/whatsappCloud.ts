@@ -9,6 +9,8 @@
  *   WHATSAPP_TEMPLATE_NAME    approved UTILITY template name, e.g. temba_billets_v1
  *   WHATSAPP_TEMPLATE_LANG    template language code, default "fr"
  *   WHATSAPP_API_VERSION      optional, default v23.0
+ *   WHATSAPP_SEND_ENABLED     "true" = send to every opted-in buyer (unset = off)
+ *   WHATSAPP_TEST_ALLOWLIST   numbers that may receive a message while WHATSAPP_SEND_ENABLED is off
  * If the token, phone number ID or template name is missing, the feature is off.
  */
 
@@ -58,15 +60,18 @@ export function cleanParam(value: unknown, max = 60, fallback = "-"): string {
 
 export type TicketTemplateInput = {
   to: string; // digits only
-  mediaId: string;
-  filename: string;
   buyerName: string;
   eventTitle: string;
   dateText: string;
-  orderRef: string;
-  ticketsPath: string; // "profile/my-tickets" | "find-tickets" (suffix of the URL button)
+  ticketsPath: string; // suffix of the URL button: "t/<token>" (fallback "profile/my-tickets" | "find-tickets")
 };
 
+/**
+ * Matches the APPROVED temba_billets_v1 exactly (checked on Meta, 16 Dec 2026):
+ *   HEADER text "Vos billets Temba" (no variable -> no header component),
+ *   BODY {{1}} first name, {{2}} event, {{3}} date,
+ *   BUTTON 0: URL https://tembas.com/{{1}}.
+ */
 export function buildTicketTemplateBody(config: WhatsAppConfig, input: TicketTemplateInput) {
   return {
     messaging_product: "whatsapp",
@@ -78,16 +83,11 @@ export function buildTicketTemplateBody(config: WhatsAppConfig, input: TicketTem
       language: { code: config.templateLang },
       components: [
         {
-          type: "header",
-          parameters: [{ type: "document", document: { id: input.mediaId, filename: input.filename } }],
-        },
-        {
           type: "body",
           parameters: [
             { type: "text", text: cleanParam(input.buyerName, 40, "à vous") },
             { type: "text", text: cleanParam(input.eventTitle, 80) },
             { type: "text", text: cleanParam(input.dateText, 40) },
-            { type: "text", text: cleanParam(input.orderRef, 16) },
           ],
         },
         {
@@ -99,6 +99,28 @@ export function buildTicketTemplateBody(config: WhatsAppConfig, input: TicketTem
       ],
     },
   };
+}
+
+/**
+ * Kill switch. Sending to buyers needs WHATSAPP_SEND_ENABLED=true. Until then only numbers listed in
+ * WHATSAPP_TEST_ALLOWLIST (comma or semicolon separated, any format: +22670123456, 70123456...) get a
+ * message. Neither set = nobody gets anything.
+ */
+export type SendGate = { enabled: boolean; allowlist: string[] };
+
+export function readSendGate(env: EnvReader = denoEnv, normalize: (raw: string) => string | null = (r) => r): SendGate {
+  const enabled = (env("WHATSAPP_SEND_ENABLED") || "").trim().toLowerCase() === "true";
+  const allowlist = (env("WHATSAPP_TEST_ALLOWLIST") || "")
+    .split(/[,;\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => normalize(x))
+    .filter(Boolean) as string[];
+  return { enabled, allowlist };
+}
+
+export function gateAllows(gate: SendGate, e164: string): boolean {
+  return gate.enabled || gate.allowlist.includes(e164);
 }
 
 export type FetchLike = (input: string, init?: any) => Promise<Response>;
@@ -135,27 +157,6 @@ export class WhatsAppApiError extends Error {
     this.name = "WhatsAppApiError";
     this.status = status;
   }
-}
-
-/** Upload the ticket PDF; returns the media id used as the template's document header. */
-export async function uploadPdfMedia(
-  config: WhatsAppConfig,
-  pdf: Uint8Array,
-  filename: string,
-  fetchFn: FetchLike = fetch,
-): Promise<string> {
-  const form = new FormData();
-  form.append("messaging_product", "whatsapp");
-  form.append("type", "application/pdf");
-  form.append("file", new Blob([pdf as BlobPart], { type: "application/pdf" }), filename);
-  const res = await timedFetch(
-    fetchFn,
-    `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/media`,
-    { method: "POST", headers: { Authorization: `Bearer ${config.token}` }, body: form },
-  );
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || !body?.id) throw new WhatsAppApiError(`media upload: ${describeGraphError(res.status, body)}`, res.status);
-  return String(body.id);
 }
 
 /** Send the approved template. Returns the wamid. */

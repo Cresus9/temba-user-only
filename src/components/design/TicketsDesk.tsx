@@ -50,6 +50,17 @@ interface TicketsDeskProps {
   onCalendar?: () => void;
   onTransfer?: (ticket: DeskTicket) => void;
   onShare?: () => void;
+  /** Ticket link page (/t/:token) options. All optional; defaults keep the booking page as it was. */
+  statusLabel?: string;
+  intro?: string;
+  hideShare?: boolean;
+  hideTotal?: boolean;
+  listHint?: string;
+  downloadLabel?: string;
+  staticValidBadge?: boolean;
+  afterTickets?: ReactNode;
+  asideExtra?: ReactNode;
+  hideAppBand?: boolean;
 }
 
 function money(amount?: number | null) {
@@ -77,6 +88,16 @@ export default function TicketsDesk({
   onCalendar,
   onTransfer,
   onShare,
+  statusLabel,
+  intro,
+  hideShare = false,
+  hideTotal = false,
+  listHint,
+  downloadLabel,
+  staticValidBadge = false,
+  afterTickets,
+  asideExtra,
+  hideAppBand = false,
 }: TicketsDeskProps) {
   const [filter, setFilter] = useState<'all' | 'vip' | 'pass'>('all');
   const [zoom, setZoom] = useState<number | null>(null);
@@ -109,7 +130,9 @@ export default function TicketsDesk({
   const timeLabel = first?.seance
     ? `Séance ${first.seance.hours}${first.seance.extras ? ` · ${first.seance.extras}` : ''}`
     : formatEventTime(first?.eventTime);
-  const totalLabel = money(total ?? tickets.reduce((sum, ticket) => sum + (ticket.price || 0), 0));
+  const totalLabel = hideTotal ? null : money(total ?? tickets.reduce((sum, ticket) => sum + (ticket.price || 0), 0));
+  const actionCount = 2 + (onTransfer && first ? 1 : 0) + (hideShare ? 0 : 1);
+  const actionCols = actionCount === 2 ? 'grid-cols-2' : actionCount === 3 ? 'grid-cols-3' : 'grid-cols-4';
   const phone = maskPhone(phoneHint);
   const delivery = [
     phone ? `SMS au ${phone}` : null,
@@ -135,18 +158,26 @@ export default function TicketsDesk({
         <div className="mx-auto max-w-[1200px] px-4 py-7 md:px-6 md:py-8">
           <p className="flex items-center gap-2 text-[14px] font-semibold text-[#0B7A52]">
             <CheckCircle size={20} weight="fill" />
-            Paiement confirmé
-            {paymentLabel ? ` · ${paymentMethodLabel(paymentLabel)}` : ''}
-            {paidAtLabel ? ` · ${paidAtLabel}` : ''}
+            {statusLabel ?? (
+              <>
+                Paiement confirmé
+                {paymentLabel ? ` · ${paymentMethodLabel(paymentLabel)}` : ''}
+                {paidAtLabel ? ` · ${paidAtLabel}` : ''}
+              </>
+            )}
           </p>
           <h1 className="mt-2 font-display text-[32px] font-bold tracking-tight text-ink md:text-[40px]">
             Vos billets <span className="font-semibold text-ink-3">({tickets.length})</span>
           </h1>
           <p className="mt-1 max-w-2xl text-[15px] text-ink-2">
-            {delivery.length
-              ? `Envoyés aussi par ${delivery.join(' et par ')}. `
-              : ''}
-            Gardez cette page, ou retrouvez-les dans Mes billets.
+            {intro ?? (
+              <>
+                {delivery.length
+                  ? `Envoyés aussi par ${delivery.join(' et par ')}. `
+                  : ''}
+                Gardez cette page, ou retrouvez-les dans Mes billets.
+              </>
+            )}
           </p>
 
           {first && (
@@ -190,13 +221,13 @@ export default function TicketsDesk({
             </div>
           )}
 
-          <div className="mt-4 grid grid-cols-4 gap-2 xl:hidden">
-            <ActionIcon icon={<FilePdf size={22} />} label="PDF" primary onClick={onDownload || (() => window.print())} />
+          <div className={`mt-4 grid ${actionCols} gap-2 xl:hidden`}>
+            <ActionIcon icon={<FilePdf size={22} />} label={downloadLabel || 'PDF'} primary onClick={onDownload || (() => window.print())} />
             <ActionIcon icon={<CalendarPlus size={22} />} label="Calendrier" onClick={onCalendar} />
             {onTransfer && first ? (
               <ActionIcon icon={<PaperPlaneTilt size={22} />} label="Transférer" onClick={() => onTransfer(first)} />
             ) : null}
-            <ActionIcon icon={<ShareNetwork size={22} />} label="Partager" onClick={share} />
+            {!hideShare ? <ActionIcon icon={<ShareNetwork size={22} />} label="Partager" onClick={share} /> : null}
           </div>
         </div>
       </section>
@@ -209,7 +240,7 @@ export default function TicketsDesk({
               {counts.vip > 0 ? <Tab on={filter === 'vip'} onClick={() => setFilter('vip')}>VIP · {counts.vip}</Tab> : null}
               {counts.pass > 0 ? <Tab on={filter === 'pass'} onClick={() => setFilter('pass')}>Pass · {counts.pass}</Tab> : null}
             </div>
-            <p className="text-[13px] text-ink-3">Un QR par personne · transférez ceux de vos invités</p>
+            <p className="text-[13px] text-ink-3">{listHint ?? 'Un QR par personne · transférez ceux de vos invités'}</p>
           </div>
 
           <div className="flex flex-col items-center gap-5 md:items-stretch">
@@ -235,6 +266,7 @@ export default function TicketsDesk({
                     indexLabel={`${index + 1}/${tickets.length}`}
                     orderCode={ticket.orderCode}
                     state={ticket.state || 'valid'}
+                    liveClock={!staticValidBadge}
                     onEnlarge={() => setZoom(index)}
                   />
                   <button
@@ -248,6 +280,7 @@ export default function TicketsDesk({
               );
             })}
           </div>
+          {afterTickets}
         </div>
 
         <aside className="no-print sticky top-6 hidden flex-col gap-4 xl:flex">
@@ -265,11 +298,14 @@ export default function TicketsDesk({
                   <PaperPlaneTilt size={18} /> Transférer
                 </button>
               ) : null}
-              <button type="button" onClick={share} className="btn btn-secondary h-11 justify-start px-3">
-                <ShareNetwork size={18} /> Partager l’événement
-              </button>
+              {!hideShare ? (
+                <button type="button" onClick={share} className="btn btn-secondary h-11 justify-start px-3">
+                  <ShareNetwork size={18} /> Partager l’événement
+                </button>
+              ) : null}
             </div>
           </div>
+          {asideExtra}
           <div className="rounded-2xl border border-line bg-white p-[18px]">
             <p className="font-display text-[16px] font-bold">Le jour J</p>
             <ul className="mt-3 space-y-2.5 text-[14px] leading-snug text-ink-2">
@@ -297,9 +333,11 @@ export default function TicketsDesk({
         </aside>
       </div>
 
-      <section className="no-print px-5 py-8 md:px-10">
-        <AppBand />
-      </section>
+      {!hideAppBand ? (
+        <section className="no-print px-5 py-8 md:px-10">
+          <AppBand />
+        </section>
+      ) : null}
 
       <div className="mx-4 mb-8 mt-4 rounded-2xl border border-line bg-white p-4 md:hidden">
         <p className="font-semibold">Besoin d’aide ?</p>
@@ -316,6 +354,7 @@ export default function TicketsDesk({
           onClose={() => setZoom(null)}
           onPrev={() => setZoom((zoom - 1 + tickets.length) % tickets.length)}
           onNext={() => setZoom((zoom + 1) % tickets.length)}
+          hideMutedQr={staticValidBadge}
         />
       )}
     </div>
@@ -363,6 +402,7 @@ function QrModal({
   onClose,
   onPrev,
   onNext,
+  hideMutedQr = false,
 }: {
   ticket: DeskTicket;
   index: number;
@@ -371,6 +411,7 @@ function QrModal({
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
+  hideMutedQr?: boolean;
 }) {
   const tier = inferTicketTier(ticket.categoryName, ticket.price);
   const dateLabel = ticket.eventDate
@@ -415,7 +456,7 @@ function QrModal({
           <p className="mt-3 font-display text-[18px] font-bold leading-tight">{ticket.eventTitle}</p>
           <p className="mt-1 text-[14px] text-ink-3">{[dateLabel, timeLabel, place].filter(Boolean).join(' · ')}</p>
           <div className="mx-auto mt-5 w-fit rounded-xl bg-white p-3">
-            {ticket.qrValue ? (
+            {ticket.qrValue && !(hideMutedQr && ticket.state && ticket.state !== 'valid') ? (
               <QRCodeSVG value={ticket.qrValue} size={300} level="M" includeMargin={false} />
             ) : (
               <div className="grid h-[300px] w-[300px] place-items-center text-ink-3">QR indisponible</div>

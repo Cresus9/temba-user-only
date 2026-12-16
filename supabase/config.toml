@@ -62,6 +62,10 @@ verify_jwt = false
 [functions.check-pawapay-status]
 verify_jwt = false
 
+# Per-order ticket link page tembas.com/t/<token> (guests, no JWT; the 256-bit token is the auth)
+[functions.ticket-link]
+verify_jwt = false
+
 # Guest ticket retrieval by phone + OTP (no user JWT; OTP is the auth)
 [functions.lookup-guest-tickets]
 verify_jwt = false

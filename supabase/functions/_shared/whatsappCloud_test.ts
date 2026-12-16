@@ -6,15 +6,18 @@ import {
   describeGraphError,
   nextStatus,
   readWhatsAppConfig,
+  gateAllows,
+  readSendGate,
   sendTicketTemplate,
-  uploadPdfMedia,
 } from "./whatsappCloud.ts";
+import { normalizeE164 } from "./whatsappPhone.ts";
 
 const env = (vars: Record<string, string>) => (name: string) => vars[name];
 const config = { token: "SECRET-TOKEN", phoneNumberId: "123", templateName: "temba_billets_v1", templateLang: "fr", apiVersion: "v23.0" };
+const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde";
 const input = {
-  to: "22670123456", mediaId: "m1", filename: "Temba-billets-AB12CD34.pdf", buyerName: "Awa",
-  eventTitle: "Festival de la Zone 1", dateText: "samedi 19 décembre 2026", orderRef: "AB12CD34", ticketsPath: "find-tickets",
+  to: "22670123456", buyerName: "Awa",
+  eventTitle: "Festival de la Zone 1", dateText: "samedi 19 décembre 2026", ticketsPath: "t/" + TOKEN,
 };
 
 Deno.test("config is null (feature off) unless token, phone number id and template are all set", () => {
@@ -34,40 +37,54 @@ Deno.test("cleanParam respects Meta's parameter rules", () => {
   assertEquals(cleanParam("x".repeat(100), 10).length, 10);
 });
 
-Deno.test("template body: PDF header, 4 body params, URL button suffix", () => {
+Deno.test("template body matches the approved temba_billets_v1: text header (no component), 3 body params, URL button", () => {
   const body: any = buildTicketTemplateBody(config, input);
   assertEquals(body.to, "22670123456");
   assertEquals(body.template.name, "temba_billets_v1");
   assertEquals(body.template.language.code, "fr");
-  const [header, main, button] = body.template.components;
-  assertEquals(header.parameters[0].document, { id: "m1", filename: "Temba-billets-AB12CD34.pdf" });
-  assertEquals(main.parameters.map((p: any) => p.text), ["Awa", "Festival de la Zone 1", "samedi 19 décembre 2026", "AB12CD34"]);
+  assertEquals(body.template.components.length, 2);
+  const [main, button] = body.template.components;
+  assertEquals(main.type, "body");
+  assertEquals(main.parameters.map((p: any) => p.text), ["Awa", "Festival de la Zone 1", "samedi 19 décembre 2026"]);
+  assertEquals(button.type, "button");
   assertEquals(button.sub_type, "url");
-  assertEquals(button.parameters[0].text, "find-tickets");
+  assertEquals(button.index, "0");
+  assertEquals(button.parameters[0].text, "t/" + TOKEN);
+  assertEquals(body.template.components.some((c: any) => c.type === "header"), false);
 });
 
 Deno.test("nameless guest gets a safe fallback in {{1}}", () => {
   const body: any = buildTicketTemplateBody(config, { ...input, buyerName: "" });
-  assertEquals(body.template.components[1].parameters[0].text, "à vous");
+  assertEquals(body.template.components[0].parameters[0].text, "à vous");
 });
 
-Deno.test("upload then send call the Graph API with the bearer token only in the header", async () => {
+Deno.test("send calls the Graph API with the bearer token only in the header", async () => {
   const calls: { url: string; init: any }[] = [];
   const fetchFn = (url: string, init?: any) => {
     calls.push({ url, init });
-    return Promise.resolve(
-      new Response(JSON.stringify(url.endsWith("/media") ? { id: "media-9" } : { messages: [{ id: "wamid.XYZ" }] }), { status: 200 }),
-    );
+    return Promise.resolve(new Response(JSON.stringify({ messages: [{ id: "wamid.XYZ" }] }), { status: 200 }));
   };
-  const mediaId = await uploadPdfMedia(config, new Uint8Array([1, 2, 3]), "t.pdf", fetchFn);
-  assertEquals(mediaId, "media-9");
-  const wamid = await sendTicketTemplate(config, { ...input, mediaId }, fetchFn);
+  const wamid = await sendTicketTemplate(config, input, fetchFn);
   assertEquals(wamid, "wamid.XYZ");
-  assertEquals(calls[0].url, "https://graph.facebook.com/v23.0/123/media");
-  assertEquals(calls[1].url, "https://graph.facebook.com/v23.0/123/messages");
-  assertEquals(calls[1].init.headers.Authorization, "Bearer SECRET-TOKEN");
-  assertEquals(String(calls[1].init.body).includes("SECRET-TOKEN"), false);
-  assertEquals(calls[0].init.body instanceof FormData, true);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].url, "https://graph.facebook.com/v23.0/123/messages");
+  assertEquals(calls[0].init.headers.Authorization, "Bearer SECRET-TOKEN");
+  assertEquals(String(calls[0].init.body).includes("SECRET-TOKEN"), false);
+});
+
+Deno.test("kill switch: off by default, allowlist only, or fully enabled", () => {
+  const norm = (r: string) => normalizeE164(r);
+  const off = readSendGate(env({}), norm);
+  assertEquals(off, { enabled: false, allowlist: [] });
+  assertEquals(gateAllows(off, "+22670123456"), false);
+  const test = readSendGate(env({ WHATSAPP_TEST_ALLOWLIST: "70 12 34 56, +22671000000;0022672000000" }), norm);
+  assertEquals(test.enabled, false);
+  assertEquals(test.allowlist, ["+22670123456", "+22671000000", "+22672000000"]);
+  assertEquals(gateAllows(test, "+22670123456"), true);
+  assertEquals(gateAllows(test, "+22679999999"), false);
+  assertEquals(readSendGate(env({ WHATSAPP_SEND_ENABLED: "yes" }), norm).enabled, false);
+  const on = readSendGate(env({ WHATSAPP_SEND_ENABLED: "TRUE" }), norm);
+  assertEquals(gateAllows(on, "+22679999999"), true);
 });
 
 Deno.test("Graph errors become short messages without the token", async () => {

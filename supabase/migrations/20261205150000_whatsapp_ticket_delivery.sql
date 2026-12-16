@@ -1,4 +1,4 @@
--- WhatsApp ticket delivery (NB-59). NOT APPLIED. Apply only on Thierry's explicit "apply".
+-- WhatsApp ticket delivery (NB-59). Applied to production on 2026-12-16 (Thierry approved "apply").
 --
 -- What it adds (all additive, nothing existing is changed):
 --   1. orders.whatsapp_opt_in  boolean NOT NULL DEFAULT false

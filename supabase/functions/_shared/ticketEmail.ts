@@ -15,7 +15,7 @@ import { buildTicketPdf, qrPng, ticketQrPayload, type PdfAssets } from "./ticket
 
 const TZ = "Africa/Ouagadougou";
 
-export function cleanVenue(raw?: string | null, city?: string | null) {
+function cleanVenue(raw?: string | null, city?: string | null) {
   const name = String(raw || "")
     .replace(/\s*\([^)]*(ouaga|bobo|abidjan|dakar)[^)]*\)/gi, "")
     .replace(/\s+/g, " ")
@@ -31,7 +31,7 @@ export function cleanVenue(raw?: string | null, city?: string | null) {
   return [place, city].filter(Boolean).join(" · ");
 }
 
-export function clock(value?: string | null) {
+function clock(value?: string | null) {
   const match = String(value || "").match(/(\d{2}):(\d{2})/);
   return match ? `${match[1]}:${match[2]}` : "";
 }
@@ -111,7 +111,7 @@ function bytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-export async function pdfAssets(): Promise<PdfAssets> {
+async function pdfAssets(): Promise<PdfAssets> {
   const fonts = new URL("./fonts/", import.meta.url);
   const read = (name: string) => Deno.readFile(new URL(name, fonts));
   return {
