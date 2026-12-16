@@ -207,3 +207,52 @@ Deno.test("env default: with no WHATSAPP_SEND_ENABLED / WHATSAPP_TEST_ALLOWLIST 
   assertEquals(out, { status: "skipped", reason: "send_disabled" });
   assertEquals(db.log.length, 0);
 });
+
+// ── Free-ticket claims (sendWhatsAppTicketsForOrder): no payment row ──
+const freeRows = (over: Rows = {}): Rows => ({
+  orders: { id: "free1", user_id: null, event_id: "ev1", event_date_id: null, status: "COMPLETED", whatsapp_opt_in: true, whatsapp_phone: "+22670123456" },
+  guest_orders: { name: "Invité Zone 1", phone: "+22670123456" },
+  ...over,
+});
+
+Deno.test("free claim with phone: sends the ticket template, logs the row with no payment", async () => {
+  const { sendWhatsAppTicketsForOrder } = await import("./whatsappTickets.ts");
+  const db = fakeSupabase(freeRows());
+  const f = fakeFetch();
+  const out = await sendWhatsAppTicketsForOrder(db, "free1", { config, gate, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "sent", waMessageId: "wamid.OK" });
+  assertEquals(f.calls[0].body.to, "22670123456");
+  assertEquals(f.calls[0].body.template.name, "temba_billets_v1");
+  assertEquals(db.log.some((l) => l.table === "payments"), false);
+  const claim = db.log.find((l) => l.op === "insert")!;
+  assertEquals(claim.payload.payment_id, null);
+  assertEquals(claim.payload.order_id, "free1");
+});
+
+Deno.test("free claim without opt-in (e-mail-only claim): nothing sent", async () => {
+  const { sendWhatsAppTicketsForOrder } = await import("./whatsappTickets.ts");
+  const db = fakeSupabase(freeRows({ orders: { ...freeRows().orders, whatsapp_opt_in: false, whatsapp_phone: null } }));
+  const f = fakeFetch();
+  const out = await sendWhatsAppTicketsForOrder(db, "free1", { config, gate, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "skipped", reason: "no_opt_in" });
+  assertEquals(f.calls.length, 0);
+});
+
+Deno.test("free claim already sent manually (unique order row): no duplicate", async () => {
+  const { sendWhatsAppTicketsForOrder } = await import("./whatsappTickets.ts");
+  const db = fakeSupabase(freeRows(), { claimError: { code: "23505" } });
+  const f = fakeFetch();
+  const out = await sendWhatsAppTicketsForOrder(db, "free1", { config, gate, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "skipped", reason: "already_handled" });
+  assertEquals(f.calls.length, 0);
+});
+
+Deno.test("free claim with kill switch off: nothing sent", async () => {
+  const { sendWhatsAppTicketsForOrder, runWhatsAppTicketsForOrder } = await import("./whatsappTickets.ts");
+  const db = fakeSupabase(freeRows());
+  const f = fakeFetch();
+  const out = await sendWhatsAppTicketsForOrder(db, "free1", { config, gate: { enabled: false, allowlist: [] }, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "skipped", reason: "send_disabled" });
+  assertEquals(db.log.length, 0);
+  await runWhatsAppTicketsForOrder(fakeSupabase(freeRows(), { throwOn: "orders" }), "free1", { config, gate, fetchFn: f.fn, loadPackage });
+});

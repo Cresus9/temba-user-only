@@ -59,7 +59,6 @@ export async function sendWhatsAppTicketsForPayment(
   paymentId: string,
   deps: WhatsAppDeps = {},
 ): Promise<WhatsAppOutcome> {
-  let claimedOrderId: string | null = null;
   try {
     const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
     if (!config) return skip("not_configured");
@@ -73,12 +72,52 @@ export async function sendWhatsAppTicketsForPayment(
       .eq("id", paymentId)
       .maybeSingle();
     if (payErr || !payment?.order_id) return skip("payment_unreadable");
+    const meta = payment.metadata && typeof payment.metadata === "object" ? payment.metadata : {};
+    return await sendForOrder(supabase, payment.order_id, { config, gate, paymentId: payment.id, paymentPhone: (meta as any).phone }, deps);
+  } catch (err) {
+    // Same containment as before: never throw back into finalize-order.
+    console.error("[whatsapp-tickets] failed, order and email kept:", shortError(err));
+    return { status: "failed", error: shortError(err) };
+  }
+}
 
+/**
+ * Free-ticket claim (claim-free-ticket): same template, kill switch, opt-in check and one-message-per-order
+ * claim as paid orders, but the order has no payment. claim-free-ticket sets orders.whatsapp_opt_in and
+ * orders.whatsapp_phone first, only when the claimant gave a phone number. Never throws.
+ */
+export async function sendWhatsAppTicketsForOrder(
+  supabase: any,
+  orderId: string,
+  deps: WhatsAppDeps = {},
+): Promise<WhatsAppOutcome> {
+  try {
+    const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
+    if (!config) return skip("not_configured");
+    const gate = deps.gate ?? readSendGate(undefined, (raw) => normalizeE164(raw));
+    if (!gate.enabled && gate.allowlist.length === 0) return skip("send_disabled");
+    if (!orderId) return skip("order_not_completed");
+    return await sendForOrder(supabase, orderId, { config, gate, paymentId: null, paymentPhone: null }, deps);
+  } catch (err) {
+    console.error("[whatsapp-tickets] failed, ticket kept:", shortError(err));
+    return { status: "failed", error: shortError(err) };
+  }
+}
+
+async function sendForOrder(
+  supabase: any,
+  orderId: string,
+  ctx: { config: WhatsAppConfig; gate: SendGate; paymentId: string | null; paymentPhone: unknown },
+  deps: WhatsAppDeps,
+): Promise<WhatsAppOutcome> {
+  const { config, gate } = ctx;
+  let claimedOrderId: string | null = null;
+  try {
     // Selecting the new columns fails until the migration is applied: that is the "off" state.
     const { data: order, error: orderErr } = await supabase
       .from("orders")
       .select("id, user_id, event_id, event_date_id, status, whatsapp_opt_in, whatsapp_phone")
-      .eq("id", payment.order_id)
+      .eq("id", orderId)
       .maybeSingle();
     if (orderErr) return skip("migration_not_applied");
     if (!order?.id || order.status !== "COMPLETED") return skip("order_not_completed");
@@ -94,13 +133,12 @@ export async function sendWhatsAppTicketsForPayment(
       const { data } = await supabase.from("profiles").select("name, phone").eq("user_id", order.user_id).maybeSingle();
       profile = data;
     }
-    const meta = payment.metadata && typeof payment.metadata === "object" ? payment.metadata : {};
     // The number the buyer chose first, then the ones we already hold for the order.
     const phone =
       normalizeE164(order.whatsapp_phone) ||
       normalizeE164(guest?.phone) ||
       normalizeE164(profile?.phone) ||
-      normalizeE164((meta as any).phone);
+      normalizeE164(ctx.paymentPhone);
     if (!phone) return skip("no_valid_phone");
 
     // Kill switch, before the claim row: nothing is written for a buyer who is not allowed yet.
@@ -109,7 +147,7 @@ export async function sendWhatsAppTicketsForPayment(
     // Claim: the unique order_id makes a retry or a parallel call a no-op.
     const { error: claimErr } = await supabase
       .from("whatsapp_messages")
-      .insert({ order_id: order.id, payment_id: payment.id, phone, status: "queued", template_name: config.templateName });
+      .insert({ order_id: order.id, payment_id: ctx.paymentId, phone, status: "queued", template_name: config.templateName });
     if (claimErr) return skip(claimErr.code === "23505" ? "already_handled" : "log_table_unavailable");
     claimedOrderId = order.id;
 
@@ -159,6 +197,24 @@ export async function runWhatsAppTickets(supabase: any, paymentId: string, deps:
   try {
     if (!(deps.config === undefined ? readWhatsAppConfig() : deps.config)) return;
     const job = sendWhatsAppTicketsForPayment(supabase, paymentId, deps).then(() => undefined);
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime && typeof runtime.waitUntil === "function") {
+      runtime.waitUntil(job);
+      return;
+    }
+    await job;
+  } catch (err) {
+    console.error("[whatsapp-tickets] runner:", shortError(err));
+  }
+}
+
+/** Same as runWhatsAppTickets, for an order without a payment (free-ticket claim). Never throws. */
+export async function runWhatsAppTicketsForOrder(supabase: any, orderId: string, deps: WhatsAppDeps = {}): Promise<void> {
+  try {
+    if (!(deps.config === undefined ? readWhatsAppConfig() : deps.config)) return;
+    const job = sendWhatsAppTicketsForOrder(supabase, orderId, deps).then((o) => {
+      console.log("[whatsapp-tickets] free claim", orderId, o.status, o.status === "skipped" ? o.reason : "");
+    });
     const runtime = (globalThis as any).EdgeRuntime;
     if (runtime && typeof runtime.waitUntil === "function") {
       runtime.waitUntil(job);
