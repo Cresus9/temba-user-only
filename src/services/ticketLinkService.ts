@@ -44,7 +44,7 @@ export type TicketLinkClaim =
 
 export const TICKET_LINK_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
-async function call(body: Record<string, unknown>): Promise<{ status: number; json: any }> {
+async function call(body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> {
   const { data } = await supabase.auth.getSession();
   const bearer = data.session?.access_token || supabaseAnonKey;
   const res = await fetch(`${supabaseUrl}/functions/v1/ticket-link`, {
@@ -52,7 +52,7 @@ async function call(body: Record<string, unknown>): Promise<{ status: number; js
     headers: { 'Content-Type': 'application/json', apikey: supabaseAnonKey, Authorization: `Bearer ${bearer}` },
     body: JSON.stringify(body),
   });
-  const json = await res.json().catch(() => ({}));
+  const json: Record<string, unknown> = await res.json().catch(() => ({}));
   return { status: res.status, json };
 }
 
@@ -60,12 +60,12 @@ export async function loadTicketLink(token: string): Promise<TicketLinkResult> {
   if (!TICKET_LINK_TOKEN_RE.test(token)) return { found: false };
   const { status, json } = await call({ token });
   if (status === 404 || json?.found === false) return { found: false };
-  if (status !== 200 || !json?.found) throw new Error(json?.error || 'Impossible de charger les billets. Réessayez.');
-  return json as TicketLinkPayload;
+  if (status !== 200 || !json?.found) throw new Error(typeof json?.error === 'string' && json.error ? json.error : 'Impossible de charger les billets. Réessayez.');
+  return json as unknown as TicketLinkPayload;
 }
 
 export async function claimTicketLink(token: string): Promise<TicketLinkClaim> {
   const { json } = await call({ token, action: 'claim' });
-  if (json?.result) return json as TicketLinkClaim;
-  throw new Error(json?.error || 'Enregistrement impossible. Réessayez.');
+  if (json?.result) return json as unknown as TicketLinkClaim;
+  throw new Error(typeof json?.error === 'string' && json.error ? json.error : 'Enregistrement impossible. Réessayez.');
 }

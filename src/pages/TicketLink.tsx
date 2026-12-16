@@ -141,8 +141,8 @@ export default function TicketLink() {
     try {
       setError(null);
       setData(await loadTicketLink(token));
-    } catch (err: any) {
-      setError(err?.message || 'Impossible de charger les billets. Réessayez.');
+    } catch (err) {
+      setError((err instanceof Error && err.message) || 'Impossible de charger les billets. Réessayez.');
     }
   }, [token]);
 
@@ -198,8 +198,8 @@ export default function TicketLink() {
       } else {
         toast.error('Ces billets ne peuvent pas être enregistrés.');
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Enregistrement impossible. Réessayez.');
+    } catch (err) {
+      toast.error((err instanceof Error && err.message) || 'Enregistrement impossible. Réessayez.');
     } finally {
       setClaiming(false);
       clearSave();
