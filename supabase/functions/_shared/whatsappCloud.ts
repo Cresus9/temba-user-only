@@ -152,32 +152,47 @@ export function describeGraphError(status: number, body: any): string {
 
 export class WhatsAppApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Meta error code (e.g. 131050 = the user stopped marketing messages), when Meta gave one. */
+  metaCode: number | null;
+  constructor(message: string, status: number, metaCode: number | null = null) {
     super(message);
     this.name = "WhatsAppApiError";
     this.status = status;
+    this.metaCode = metaCode;
   }
 }
 
-/** Send the approved template. Returns the wamid. */
+/** POST a prepared message body to the Cloud API. Returns the wamid. */
+export async function postMessage(
+  config: Pick<WhatsAppConfig, "token" | "phoneNumberId" | "apiVersion">,
+  body: unknown,
+  fetchFn: FetchLike = fetch,
+): Promise<string> {
+  const res = await timedFetch(
+    fetchFn,
+    "https://graph.facebook.com/" + config.apiVersion + "/" + config.phoneNumberId + "/messages",
+    {
+      method: "POST",
+      headers: { Authorization: "Bearer " + config.token, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  const json = await res.json().catch(() => ({}));
+  const wamid = json?.messages?.[0]?.id;
+  if (!res.ok || !wamid) {
+    const code = Number(json?.error?.code);
+    throw new WhatsAppApiError("send: " + describeGraphError(res.status, json), res.status, Number.isFinite(code) ? code : null);
+  }
+  return String(wamid);
+}
+
+/** Send the approved ticket template. Returns the wamid. */
 export async function sendTicketTemplate(
   config: WhatsAppConfig,
   input: TicketTemplateInput,
   fetchFn: FetchLike = fetch,
 ): Promise<string> {
-  const res = await timedFetch(
-    fetchFn,
-    `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/messages`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(buildTicketTemplateBody(config, input)),
-    },
-  );
-  const body = await res.json().catch(() => ({}));
-  const wamid = body?.messages?.[0]?.id;
-  if (!res.ok || !wamid) throw new WhatsAppApiError(`send: ${describeGraphError(res.status, body)}`, res.status);
-  return String(wamid);
+  return await postMessage(config, buildTicketTemplateBody(config, input), fetchFn);
 }
 
 /** Status order so a late webhook never moves a message backwards. */

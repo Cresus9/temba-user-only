@@ -26,6 +26,8 @@ import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
 import { recordWhatsAppOptIn } from '../../services/whatsappOptInService';
 import WhatsAppOptIn from './WhatsAppOptIn';
+import WhatsAppMarketingOptIn from './WhatsAppMarketingOptIn';
+import { recordWhatsAppMarketingOptIn } from '../../services/whatsappMarketingService';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 
 const DEFAULT_DIAL_CODE = '+226';
@@ -90,6 +92,8 @@ export default function CheckoutForm({
   const [phoneError, setPhoneError] = useState<string | null>(null);
   // null = the buyer has not touched the WhatsApp box: it follows "a phone number is entered".
   const [whatsappChoice, setWhatsappChoice] = useState<boolean | null>(null);
+  // Marketing consent: separate from the ticket message, unchecked until the buyer ticks it.
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -294,6 +298,7 @@ export default function CheckoutForm({
   // and finalize-order sees it even when the webhook is fast. Never blocks the payment.
   const handleStripeOrderCreated = async (orderId: string, guestToken?: string | null) => {
     await recordWhatsAppOptIn({ orderId, optIn: whatsappOptIn && waNumber !== '', phone: waNumber, guestToken });
+    await recordWhatsAppMarketingOptIn({ orderId, optIn: marketingOptIn && waNumber !== '', phone: waNumber, guestToken });
   };
 
   // Handle Stripe payment success
@@ -645,6 +650,12 @@ export default function CheckoutForm({
             phone: waNumber,
             guestToken: result.token,
           });
+          await recordWhatsAppMarketingOptIn({
+            orderId: result.orderId,
+            optIn: marketingOptIn && waNumber !== '',
+            phone: waNumber,
+            guestToken: result.token,
+          });
 
           if (result.orderId && result.token) {
             persistGuestWallet({
@@ -771,6 +782,12 @@ export default function CheckoutForm({
       await recordWhatsAppOptIn({
         orderId: orderResult.orderId,
         optIn: whatsappOptIn && waNumber !== '',
+        phone: waNumber,
+        guestToken,
+      });
+      await recordWhatsAppMarketingOptIn({
+        orderId: orderResult.orderId,
+        optIn: marketingOptIn && waNumber !== '',
         phone: waNumber,
         guestToken,
       });
@@ -1446,6 +1463,7 @@ export default function CheckoutForm({
                     </p>
                     <div className="mt-3">
                       <WhatsAppOptIn checked={whatsappOptIn} onChange={setWhatsappChoice} />
+                      <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
                     </div>
                     {formData.provider !== 'orange' && (
                       <>
@@ -1721,11 +1739,14 @@ export default function CheckoutForm({
                         </div>
                       </div>
                       {waNumber !== '' && (
-                        <WhatsAppOptIn
-                          checked={whatsappOptIn}
-                          onChange={setWhatsappChoice}
-                          helper="Un seul message avec vos billets en PDF, sur le téléphone ci-dessus. Pas de publicité."
-                        />
+                        <>
+                          <WhatsAppOptIn
+                            checked={whatsappOptIn}
+                            onChange={setWhatsappChoice}
+                            helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité."
+                          />
+                          <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
+                        </>
                       )}
                     </>
                   )}

@@ -153,3 +153,54 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
     await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
   });
 });
+
+const marketing = () => document.getElementById('checkout-whatsapp-marketing-optin') as HTMLInputElement | null;
+
+describe('Checkout — « Recevoir les nouveaux événements Temba sur WhatsApp » (marketing, separate consent)', () => {
+  it('is unchecked by default, also when a number is typed and the ticket box gets pre-checked', async () => {
+    renderForm();
+    await screen.findByText('Payer avec');
+    expect(screen.getByText('Recevoir les nouveaux événements Temba sur WhatsApp')).toBeTruthy();
+    expect(marketing()!.checked).toBe(false);
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    expect(optIn()!.checked).toBe(true);
+    expect(marketing()!.checked).toBe(false);
+    expect(screen.getByTestId('whatsapp-marketing-optin').textContent).toMatch(/STOP/);
+    expect(screen.getByTestId('whatsapp-marketing-optin').textContent).not.toMatch(/gratuit/i);
+  });
+  it('ticket box only: marketing consent is never recorded', async () => {
+    vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: true, orderId: 'order-1', token: 'guest-tok' } as any);
+    vi.mocked(pawapayService.createPayment).mockRejectedValue(new Error('stop here'));
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    fillOrangeOtp();
+    fireEvent.click(document.getElementById('checkout-pay')!);
+    await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
+    expect(rpcMock).toHaveBeenCalledWith('set_order_whatsapp_opt_in', expect.anything());
+    expect(rpcMock).not.toHaveBeenCalledWith('set_whatsapp_marketing_opt_in', expect.anything());
+  });
+  it('ticked: saved with the order, the number and the guest token, then payment continues', async () => {
+    vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: true, orderId: 'order-1', token: 'guest-tok' } as any);
+    vi.mocked(pawapayService.createPayment).mockRejectedValue(new Error('stop here'));
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    fireEvent.click(marketing()!);
+    fillOrangeOtp();
+    fireEvent.click(document.getElementById('checkout-pay')!);
+    await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
+    expect(rpcMock).toHaveBeenCalledWith('set_whatsapp_marketing_opt_in', {
+      p_order_id: 'order-1', p_phone: '+22670123456', p_guest_token: 'guest-tok',
+    });
+  });
+  it('Carte (guest): appears with the number, unchecked', async () => {
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.click(tile(/Carte/));
+    await waitFor(() => expect(cardPhone()).not.toBeNull());
+    expect(marketing()).toBeNull();
+    fireEvent.change(cardPhone()!, { target: { value: '70 12 34 56' } });
+    expect(marketing()!.checked).toBe(false);
+  });
+});
