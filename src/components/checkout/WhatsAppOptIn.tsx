@@ -11,7 +11,7 @@ interface WhatsAppOptInProps {
  * "Recevoir mes billets sur WhatsApp". Pre-checked by the parent when a phone number is entered.
  * One message with the tickets, sent after payment. No promotional messages.
  */
-export default function WhatsAppOptIn({ checked, onChange, helper = 'Un seul message avec vos billets en PDF, sur ce numéro. Pas de publicité.' }: WhatsAppOptInProps) {
+export default function WhatsAppOptIn({ checked, onChange, helper = 'Un seul message avec le lien de vos billets, sur ce numéro. Pas de publicité.' }: WhatsAppOptInProps) {
   return (
     <label
       htmlFor="checkout-whatsapp-optin"

@@ -40,7 +40,7 @@ Deno.test("status parsing keeps only statuses and the first error", () => {
   };
   const out = parseStatusUpdates(payload);
   assertEquals(out.length, 2);
-  assertEquals(out[0], { waMessageId: "wamid.1", status: "delivered", at: "2026-01-05T08:00:00.000Z", error: null });
+  assertEquals(out[0], { waMessageId: "wamid.1", status: "delivered", at: "2026-01-05T08:00:00.000Z", error: null, errorCode: null });
   assertEquals(out[1].error, "131026 · Message undeliverable");
   assertEquals(parseStatusUpdates(null), []);
 });

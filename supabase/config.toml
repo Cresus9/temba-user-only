@@ -99,3 +99,7 @@ verify_jwt = false
 
 [functions.send-checkout-reminders]
 verify_jwt = false
+
+# WhatsApp marketing (temba_promo_evenement_v2). Auth checked in the function: service role or profiles.role = ADMIN.
+[functions.send-whatsapp-promo]
+verify_jwt = false

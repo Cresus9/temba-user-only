@@ -32,7 +32,7 @@ export function checkVerifyHandshake(url: URL, verifyToken: string): string | nu
   return url.searchParams.get("hub.challenge") || "";
 }
 
-export type StatusUpdate = { waMessageId: string; status: string; at: string | null; error: string | null };
+export type StatusUpdate = { waMessageId: string; status: string; at: string | null; error: string | null; errorCode: number | null };
 
 /** Flattens entry[].changes[].value.statuses[] of a messages webhook. Ignores everything else. */
 export function parseStatusUpdates(payload: any): StatusUpdate[] {
@@ -48,6 +48,7 @@ export function parseStatusUpdates(payload: any): StatusUpdate[] {
           status: String(st.status),
           at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : null,
           error: e ? [e.code, e.title || e.message].filter(Boolean).join(" · ").slice(0, 500) || null : null,
+          errorCode: e && Number.isFinite(Number(e.code)) ? Number(e.code) : null,
         });
       }
     }
