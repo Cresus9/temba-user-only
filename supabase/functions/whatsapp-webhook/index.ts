@@ -20,14 +20,17 @@ import { nextStatus } from "../_shared/whatsappCloud.ts";
 import { checkVerifyHandshake, parseStatusUpdates, verifyMetaSignature } from "../_shared/whatsappWebhook.ts";
 import { META_MARKETING_STOPPED, parseInboundOptOuts } from "../_shared/whatsappPromo.ts";
 
-/** Marks a marketing contact as opted out (no-op when it is not one or already out). */
-async function optOut(supabase: any, phone: string, reason: string) {
-  const now = new Date().toISOString();
+/**
+ * Marks a marketing contact as opted out. Only when the STOP (or the failed send) is newer than the
+ * consent: a late or repeated STOP must not cancel a fresh opt-in given afterwards.
+ */
+async function optOut(supabase: any, phone: string, reason: string, at: string) {
   const { error } = await supabase
     .from("whatsapp_marketing_contacts")
-    .update({ opted_out_at: now, opt_out_reason: reason, updated_at: now })
+    .update({ opted_out_at: at, opt_out_reason: reason, updated_at: new Date().toISOString() })
     .eq("phone", phone)
-    .is("opted_out_at", null);
+    .is("opted_out_at", null)
+    .lt("opted_in_at", at);
   if (error) console.error("[whatsapp-webhook] opt-out failed:", error.message);
 }
 
@@ -58,7 +61,7 @@ Deno.serve(async (req) => {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false },
     });
-    for (const phone of stops) await optOut(supabase, phone, "keyword");
+    for (const stop of stops) await optOut(supabase, stop.phone, "keyword", stop.at);
     for (const u of updates) {
       const { data: row } = await supabase
         .from("whatsapp_messages")
@@ -67,7 +70,7 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!row) continue; // not one of ours (or not logged yet)
       if (u.status === "failed" && u.errorCode === META_MARKETING_STOPPED && row.phone) {
-        await optOut(supabase, row.phone, "meta_131050");
+        await optOut(supabase, row.phone, "meta_131050", u.at || new Date().toISOString());
       }
       const next = nextStatus(row.status, u.status);
       if (!next) continue;

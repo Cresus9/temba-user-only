@@ -44,11 +44,14 @@ Deno.test("opt-out keywords", () => {
 
 Deno.test("parseInboundOptOuts reads text and button replies", () => {
   const payload = { entry: [{ changes: [{ value: { messages: [
-    { from: "22674750815", type: "text", text: { body: "STOP" } },
+    { from: "22674750815", type: "text", text: { body: "STOP" }, timestamp: "1797400000" },
     { from: "22670000000", type: "text", text: { body: "Bonjour" } },
     { from: "22671111111", type: "button", button: { text: "Arrêt" } },
   ] } }] }] };
-  assertEquals(parseInboundOptOuts(payload), ["+22674750815", "+22671111111"]);
+  assertEquals(parseInboundOptOuts(payload, "2026-12-16T00:00:00.000Z"), [
+    { phone: "+22674750815", at: new Date(1797400000 * 1000).toISOString() },
+    { phone: "+22671111111", at: "2026-12-16T00:00:00.000Z" },
+  ]);
   assertEquals(parseInboundOptOuts({}), []);
 });
 

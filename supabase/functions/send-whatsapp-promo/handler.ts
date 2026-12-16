@@ -13,6 +13,19 @@ import { maskE164, normalizeE164, toWaId } from "../_shared/whatsappPhone.ts";
 
 export const MAX_LIMIT = 300; // per call; call again to continue (already-sent numbers are skipped)
 export const MIN_INTERVAL_MS = 60; // <= ~16 messages per second
+export const STALE_QUEUED_MS = 10 * 60 * 1000; // a claim left "queued" this long (function died mid-send) can be retried
+const PAGE = 1000;
+
+/** Reads every row of a query, PAGE rows at a time (PostgREST caps one response). */
+async function readAll(build: () => any): Promise<{ rows: any[]; error: unknown }> {
+  const rows: any[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1);
+    if (error) return { rows, error };
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) return { rows, error: null };
+  }
+}
 
 /** test_phone: restrict the run to that one number (it must still be an opted-in contact). */
 export type PromoInput = { event_id?: unknown; dry_run?: unknown; limit?: unknown; test_phone?: unknown };
@@ -24,6 +37,7 @@ export type PromoDeps = {
   templateStatus: () => Promise<string>; // "APPROVED" | "PENDING" | ...
   send: (body: unknown) => Promise<string>; // returns wamid, throws WhatsAppApiError
   sleep?: (ms: number) => Promise<void>;
+  nowMs?: number; // for tests
   today?: string; // YYYY-MM-DD, for tests
 };
 
@@ -68,26 +82,33 @@ export async function runPromo(input: PromoInput, deps: PromoDeps): Promise<Prom
   const buttonUrl = SITE_ORIGIN + "/" + vars.buttonPath;
   const templateStatus = await deps.templateStatus().catch(() => "UNKNOWN");
 
-  // Audience: opted in, not opted out, same country.
-  const { data: contacts, error: cErr } = await deps.db
-    .from("whatsapp_marketing_contacts")
-    .select("id, phone")
-    .eq("country", country)
-    .is("opted_out_at", null)
-    .not("opted_in_at", "is", null)
-    .order("opted_in_at", { ascending: true })
-    .limit(5000);
+  // Audience: opted in, not opted out, same country (all of it, paged).
+  const { rows: contacts, error: cErr } = await readAll(() =>
+    deps.db
+      .from("whatsapp_marketing_contacts")
+      .select("id, phone")
+      .eq("country", country)
+      .is("opted_out_at", null)
+      .not("opted_in_at", "is", null)
+      .order("opted_in_at", { ascending: true })
+      .order("id", { ascending: true })
+  );
   if (cErr) return { status: 500, body: { error: "audience read failed" } };
-  const { data: already, error: aErr } = await deps.db
-    .from("whatsapp_messages")
-    .select("phone, status")
-    .eq("kind", "promo")
-    .eq("campaign", campaign);
+  const { rows: already, error: aErr } = await readAll(() =>
+    deps.db
+      .from("whatsapp_messages")
+      .select("phone, status, updated_at")
+      .eq("kind", "promo")
+      .eq("campaign", campaign)
+      .order("phone", { ascending: true })
+  );
   if (aErr) return { status: 500, body: { error: "log read failed" } };
-  const done = new Set(((already || []) as any[]).filter((r) => r.status !== "failed").map((r) => r.phone));
-  const failedBefore = new Set(((already || []) as any[]).filter((r) => r.status === "failed").map((r) => r.phone));
-
-  const pending = ((contacts || []) as any[]).filter((c) => !done.has(c.phone) && (!testPhone || c.phone === testPhone));
+  const nowMs = deps.nowMs ?? Date.now();
+  const retryable = (r: any) =>
+    r.status === "failed" || (r.status === "queued" && nowMs - Date.parse(r.updated_at || "") > STALE_QUEUED_MS);
+  const done = new Set(already.filter((r) => !retryable(r)).map((r) => r.phone));
+  const retryRows = new Map(already.filter(retryable).map((r) => [r.phone, r]));
+  const pending = contacts.filter((c) => !done.has(c.phone) && (!testPhone || c.phone === testPhone));
   const allowed = pending.filter((c) => gateAllows(deps.gate, c.phone));
   const batch = allowed.slice(0, limit);
 
@@ -100,7 +121,7 @@ export async function runPromo(input: PromoInput, deps: PromoDeps): Promise<Prom
     send_gate: { enabled: deps.gate.enabled, allowlist_size: deps.gate.allowlist.length },
     test_phone: testPhone ? maskE164(testPhone) : null,
     audience: {
-      opted_in_country: (contacts || []).length,
+      opted_in_country: contacts.length,
       already_sent: done.size,
       pending: pending.length,
       blocked_by_send_gate: pending.length - allowed.length,
@@ -123,11 +144,14 @@ export async function runPromo(input: PromoInput, deps: PromoDeps): Promise<Prom
   for (const c of batch) {
     // Claim: the unique (campaign, phone) index makes a parallel or repeated call a no-op.
     let claimed = false;
-    if (failedBefore.has(c.phone)) {
+    const prev = retryRows.get(c.phone);
+    if (prev) {
+      // Only the row exactly as we read it (same status and updated_at): a parallel run cannot claim it too.
       const { data } = await deps.db
         .from("whatsapp_messages")
         .update({ status: "queued", error: null, failed_at: null, contact_id: c.id, updated_at: new Date().toISOString() })
-        .eq("kind", "promo").eq("campaign", campaign).eq("phone", c.phone).eq("status", "failed")
+        .eq("kind", "promo").eq("campaign", campaign).eq("phone", c.phone)
+        .eq("status", prev.status).eq("updated_at", prev.updated_at)
         .select("id");
       claimed = Array.isArray(data) && data.length > 0;
     } else {

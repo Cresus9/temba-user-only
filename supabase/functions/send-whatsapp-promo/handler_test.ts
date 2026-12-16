@@ -11,10 +11,11 @@ function db(tables: Record<string, any[]>) {
     const filters: ((r: any) => boolean)[] = [];
     let patch: any = null;
     let lim = Infinity;
+    let off = 0;
     const run = () => {
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       if (patch) hit.forEach((r) => Object.assign(r, patch));
-      return { data: hit.slice(0, lim).map((r) => ({ ...r })), error: null };
+      return { data: hit.slice(off, off + lim).map((r) => ({ ...r })), error: null };
     };
     const chain: any = {
       select: () => chain,
@@ -23,13 +24,14 @@ function db(tables: Record<string, any[]>) {
       not: (c: string, _op: string, v: any) => (filters.push((r) => (r[c] ?? null) !== v), chain),
       order: () => chain,
       limit: (n: number) => ((lim = n), chain),
+      range: (a: number, b: number) => ((off = a), (lim = b - a + 1), chain),
       maybeSingle: () => Promise.resolve({ data: run().data[0] ?? null, error: null }),
       then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
       insert: (p: any) => {
         if (table === "whatsapp_messages" && rows.some((r) => r.kind === "promo" && r.campaign === p.campaign && r.phone === p.phone)) {
           return Promise.resolve({ error: { code: "23505" } });
         }
-        rows.push({ ...p });
+        rows.push({ updated_at: new Date().toISOString(), ...p });
         return Promise.resolve({ error: null });
       },
       update: (p: any) => ((patch = p), chain),
@@ -145,4 +147,25 @@ Deno.test("test_phone: with the gate open, only that number is sent", async () =
   const open = await runPromo({ event_id: EVENT_ID }, base(t, { gate: { enabled: true, allowlist: [] } }));
   assertEquals((open.body.audience as any).this_batch, 1); // c2 only; c1 already sent
   assertEquals((await runPromo({ event_id: EVENT_ID, test_phone: "abc" }, base(t))).status, 400);
+});
+
+Deno.test("a claim stuck in queued is retried after 10 minutes, not before", async () => {
+  const t = fixture();
+  t.whatsapp_messages.push({ kind: "promo", campaign: "event:" + EVENT_ID, phone: "+22674750815", status: "queued", updated_at: "2026-12-16T10:00:00.000Z" });
+  const sentTo: string[] = [];
+  const deps = (nowMs: number) => base(t, { nowMs, send: (b: any) => (sentTo.push(b.to), Promise.resolve("wamid.q")) });
+  await runPromo({ event_id: EVENT_ID, dry_run: false }, deps(Date.parse("2026-12-16T10:05:00.000Z")));
+  assertEquals(sentTo.length, 0);
+  await runPromo({ event_id: EVENT_ID, dry_run: false }, deps(Date.parse("2026-12-16T10:11:00.000Z")));
+  assertEquals(sentTo, ["22674750815"]);
+  assertEquals(t.whatsapp_messages.length, 1);
+  assertEquals(t.whatsapp_messages[0].status, "accepted");
+});
+
+Deno.test("audience is read past 1000 rows (paged)", async () => {
+  const t = fixture();
+  for (let i = 0; i < 2500; i++) t.whatsapp_marketing_contacts.push({ id: "x" + i, phone: "+2267" + String(1000000 + i), country: "BF", opted_in_at: "2026-12-16", opted_out_at: null });
+  const r = await runPromo({ event_id: EVENT_ID }, base(t, { gate: { enabled: true, allowlist: [] } }));
+  assertEquals((r.body.audience as any).opted_in_country, 2502);
+  assertEquals((r.body.audience as any).this_batch, 300);
 });

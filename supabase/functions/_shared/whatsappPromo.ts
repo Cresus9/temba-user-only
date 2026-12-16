@@ -115,18 +115,24 @@ export function isOptOutKeyword(text: unknown): boolean {
   return OPT_OUT_WORDS.has(word);
 }
 
-/** Inbound messages of a webhook payload whose text is an opt-out keyword. Returns E.164 numbers. */
-export function parseInboundOptOuts(payload: any): string[] {
-  const out = new Set<string>();
+export type InboundOptOut = { phone: string; at: string };
+
+/** Inbound messages whose text is an opt-out keyword: E.164 number and when it was sent. */
+export function parseInboundOptOuts(payload: any, nowIso: string = new Date().toISOString()): InboundOptOut[] {
+  const out = new Map<string, string>();
   for (const entry of Array.isArray(payload?.entry) ? payload.entry : []) {
     for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
       for (const msg of Array.isArray(change?.value?.messages) ? change.value.messages : []) {
         const from = String(msg?.from ?? "").replace(/\D/g, "");
         if (from.length < 8 || from.length > 15) continue;
         const text = msg?.type === "text" ? msg?.text?.body : msg?.type === "button" ? (msg?.button?.text ?? msg?.button?.payload) : msg?.type === "interactive" ? (msg?.interactive?.button_reply?.title ?? msg?.interactive?.list_reply?.title) : null;
-        if (isOptOutKeyword(text)) out.add("+" + from);
+        if (!isOptOutKeyword(text)) continue;
+        const ts = Number(msg?.timestamp);
+        const at = Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : nowIso;
+        const phone = "+" + from;
+        if (!out.has(phone) || out.get(phone)! < at) out.set(phone, at);
       }
     }
   }
-  return [...out];
+  return [...out].map(([phone, at]) => ({ phone, at }));
 }
