@@ -9,7 +9,7 @@
  *   WHATSAPP_TEMPLATE_NAME    approved UTILITY template name, e.g. temba_billets_v1
  *   WHATSAPP_TEMPLATE_LANG    template language code, default "fr"
  *   WHATSAPP_API_VERSION      optional, default v23.0
- *   WHATSAPP_SEND_ENABLED     "true" = send to every opted-in buyer (unset = off)
+ *   WHATSAPP_SEND_ENABLED     "true" = send to every completed paid order with a phone (unset = off)
  *   WHATSAPP_TEST_ALLOWLIST   numbers that may receive a message while WHATSAPP_SEND_ENABLED is off
  * If the token, phone number ID or template name is missing, the feature is off.
  */

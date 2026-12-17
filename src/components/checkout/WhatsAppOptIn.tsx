@@ -1,37 +1,29 @@
 import { WhatsappLogo } from '@phosphor-icons/react';
 
 interface WhatsAppOptInProps {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
   /** Where the number comes from, shown in the helper line. */
   helper?: string;
 }
 
 /**
- * "Recevoir mes billets sur WhatsApp". Pre-checked by the parent when a phone number is entered.
- * One message with the tickets, sent after payment. No promotional messages.
+ * Ticket delivery on WhatsApp is automatic once a phone number is known.
+ * This is a notice, not a choice: marketing messages stay on their own checkbox.
  */
-export default function WhatsAppOptIn({ checked, onChange, helper = 'Un seul message avec le lien de vos billets, sur ce numéro. Pas de publicité.' }: WhatsAppOptInProps) {
+export default function WhatsAppOptIn({
+  helper = 'Un seul message avec le lien de vos billets, sur ce numéro. Pas de publicité.',
+}: WhatsAppOptInProps) {
   return (
-    <label
-      htmlFor="checkout-whatsapp-optin"
-      className="flex items-start gap-3 rounded-xl border border-line bg-paper p-3 cursor-pointer select-none"
+    <div
+      className="flex items-start gap-3 rounded-xl border border-line bg-paper p-3"
       data-testid="whatsapp-optin"
     >
-      <input
-        id="checkout-whatsapp-optin"
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-5 w-5 shrink-0 rounded border-line accent-brand"
-      />
+      <WhatsappLogo size={18} weight="fill" className="mt-px shrink-0 text-[#25D366]" aria-hidden="true" />
       <span className="min-w-0">
-        <span className="flex items-start gap-1.5 text-[13px] font-semibold leading-snug text-ink">
-          <WhatsappLogo size={18} weight="fill" className="mt-px shrink-0 text-[#25D366]" aria-hidden="true" />
-          <span>Recevoir mes billets sur WhatsApp</span>
+        <span className="block text-[13px] font-semibold leading-snug text-ink">
+          Vos billets seront aussi envoyés sur WhatsApp
         </span>
         <span className="mt-0.5 block text-[11px] leading-relaxed text-ink-mute/85">{helper}</span>
       </span>
-    </label>
+    </div>
   );
 }

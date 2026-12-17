@@ -62,7 +62,7 @@ function renderForm() {
 
 const mmPhone = () => document.getElementById('checkout-mm-phone') as HTMLInputElement | null;
 const cardPhone = () => document.getElementById('guest-checkout-phone') as HTMLInputElement | null;
-const optIn = () => document.getElementById('checkout-whatsapp-optin') as HTMLInputElement | null;
+const ticketNotice = () => screen.queryByTestId('whatsapp-optin');
 const tile = (label: RegExp) => screen.getByRole('button', { name: label });
 /** Orange Money (default) now asks for the SMS code before Payer. */
 const fillOrangeOtp = () => {
@@ -76,45 +76,37 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
-  it('Mobile Money: the line is there, unchecked with no number, pre-checked once a number is typed', async () => {
+describe('Checkout — billets WhatsApp automatiques', () => {
+  it('Mobile Money: no ticket notice until a number is typed, then it says delivery is automatic', async () => {
     renderForm();
     await screen.findByText('Payer avec');
-    expect(screen.getByText('Recevoir mes billets sur WhatsApp')).toBeTruthy();
-    expect(optIn()!.checked).toBe(false);
+    expect(ticketNotice()).toBeNull();
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
-    expect(optIn()!.checked).toBe(true);
-  });
-
-  it('once the buyer unchecks it, typing more digits does not re-check it', async () => {
-    renderForm();
-    await screen.findByText('Payer avec');
-    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
-    fireEvent.click(optIn()!);
-    expect(optIn()!.checked).toBe(false);
-    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 57' } });
-    expect(optIn()!.checked).toBe(false);
+    expect(ticketNotice()!.textContent).toMatch(/seront aussi envoyés sur WhatsApp/);
+    expect(ticketNotice()!.querySelector('input')).toBeNull();
   });
 
   it('copy: no "Gratuit", no promo wording', async () => {
     renderForm();
     await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     const box = screen.getByTestId('whatsapp-optin');
     expect(box.textContent).not.toMatch(/gratuit/i);
     expect(box.textContent).toMatch(/Pas de publicité/);
   });
 
-  it('Carte (guest): the line only appears once a phone number is typed, then pre-checked', async () => {
+  it('Carte (guest): the notice only appears once a phone number is typed', async () => {
     renderForm();
     await screen.findByText('Payer avec');
     fireEvent.click(tile(/Carte/));
     await waitFor(() => expect(cardPhone()).not.toBeNull());
-    expect(optIn()).toBeNull();
+    expect(ticketNotice()).toBeNull();
     fireEvent.change(cardPhone()!, { target: { value: '70 12 34 56' } });
-    expect(optIn()!.checked).toBe(true);
+    expect(ticketNotice()!.textContent).toMatch(/sur le téléphone ci-dessus/);
+    expect(ticketNotice()!.querySelector('input')).toBeNull();
   });
 
-  it('Payer with the box checked: the choice is saved on the order with the guest token, then payment continues', async () => {
+  it('Payer with a number: the phone is saved on the order with the guest token, then payment continues', async () => {
     vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: true, orderId: 'order-1', token: 'guest-tok' } as any);
     vi.mocked(pawapayService.createPayment).mockRejectedValue(new Error('stop here'));
     renderForm();
@@ -126,19 +118,6 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
     expect(rpcMock).toHaveBeenCalledWith('set_order_whatsapp_opt_in', {
       p_order_id: 'order-1', p_opt_in: true, p_phone: '+22670123456', p_guest_token: 'guest-tok',
     });
-  });
-
-  it('Payer with the box unchecked: nothing is saved, payment continues', async () => {
-    vi.mocked(orderService.createGuestOrder).mockResolvedValue({ success: true, orderId: 'order-1', token: 'guest-tok' } as any);
-    vi.mocked(pawapayService.createPayment).mockRejectedValue(new Error('stop here'));
-    renderForm();
-    await screen.findByText('Payer avec');
-    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
-    fireEvent.click(optIn()!);
-    fillOrangeOtp();
-    fireEvent.click(document.getElementById('checkout-pay')!);
-    await waitFor(() => expect(pawapayService.createPayment).toHaveBeenCalled());
-    expect(rpcMock).not.toHaveBeenCalledWith('set_order_whatsapp_opt_in', expect.anything());
   });
 
   it('migration not applied (RPC fails): payment still goes ahead, guest checkout keeps working', async () => {
@@ -157,13 +136,13 @@ describe('Checkout — « Recevoir mes billets sur WhatsApp »', () => {
 const marketing = () => document.getElementById('checkout-whatsapp-marketing-optin') as HTMLInputElement | null;
 
 describe('Checkout — « Recevoir les nouveaux événements Temba sur WhatsApp » (marketing, separate consent)', () => {
-  it('is unchecked by default, also when a number is typed and the ticket box gets pre-checked', async () => {
+  it('is unchecked by default, also when a number is typed and the ticket notice appears', async () => {
     renderForm();
     await screen.findByText('Payer avec');
     expect(screen.getByText('Recevoir les nouveaux événements Temba sur WhatsApp')).toBeTruthy();
     expect(marketing()!.checked).toBe(false);
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
-    expect(optIn()!.checked).toBe(true);
+    expect(ticketNotice()).not.toBeNull();
     expect(marketing()!.checked).toBe(false);
     expect(screen.getByTestId('whatsapp-marketing-optin').textContent).toMatch(/STOP/);
     expect(screen.getByTestId('whatsapp-marketing-optin').textContent).not.toMatch(/gratuit/i);

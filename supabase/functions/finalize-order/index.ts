@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       } catch (emailErr) {
         console.error("[finalize-order] ticket email (email_only):", emailErr);
       }
-      await runWhatsAppTickets(supabase, payment_id); // never throws; no-op unless configured + opted in
+      await runWhatsAppTickets(supabase, payment_id); // never throws; no-op unless configured and a phone resolves
       return json({ ok: true, note: "email only" });
     }
 
