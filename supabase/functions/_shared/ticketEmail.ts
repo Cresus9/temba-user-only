@@ -11,6 +11,7 @@ import {
   realEmail,
   type TicketEmailInput,
 } from "./email.ts";
+import { choosePaidTicketChannel, readAuthEmail, whatsAppHoldsChannel } from "./ticketChannel.ts";
 import { buildTicketPdf, qrPng, ticketQrPayload, type PdfAssets } from "./ticketPdf.ts";
 
 const TZ = "Africa/Ouagadougou";
@@ -173,7 +174,38 @@ export async function sendTicketEmailForPayment(supabase: any, paymentId: string
       .maybeSingle();
     profile = data;
   }
-  const email = realEmail(guest?.email) || realEmail(order.guest_email) || realEmail(profile?.email);
+  let authEmail: string | null = null;
+  if (order.user_id && !realEmail(profile?.email)) {
+    authEmail = await readAuthEmail(supabase, order.user_id);
+  }
+  // One channel. Phone-only buyers are sent on WhatsApp and must not also get this e-mail.
+  const channel = choosePaidTicketChannel({
+    hasAccount: Boolean(order.user_id),
+    accountEmails: [profile?.email, authEmail],
+    guestEmails: [guest?.email, order.guest_email],
+  });
+  if (channel === "whatsapp") {
+    console.log("[ticket-email] skipped, whatsapp channel", order.id);
+    return;
+  }
+  let waHolds = false;
+  try {
+    const { data: waRow, error: waErr } = await supabase
+      .from("whatsapp_messages")
+      .select("status")
+      .eq("order_id", order.id)
+      .maybeSingle();
+    if (!waErr) waHolds = whatsAppHoldsChannel(waRow?.status);
+  } catch {
+    waHolds = false;
+  }
+  if (waHolds) {
+    console.log("[ticket-email] skipped, whatsapp already holds", order.id);
+    return;
+  }
+  const email = order.user_id
+    ? realEmail(profile?.email) || realEmail(authEmail)
+    : realEmail(guest?.email) || realEmail(order.guest_email);
   if (!email) return;
 
   const { data: event } = await supabase

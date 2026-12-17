@@ -6,8 +6,8 @@ interface WhatsAppOptInProps {
 }
 
 /**
- * Ticket delivery on WhatsApp is automatic once a phone number is known.
- * This is a notice, not a choice: marketing messages stay on their own checkbox.
+ * Shown when this checkout will deliver the tickets on WhatsApp (no real e-mail).
+ * A buyer with a real inbox does not see it: they get the tickets by e-mail only.
  */
 export default function WhatsAppOptIn({
   helper = 'Un seul message avec le lien de vos billets, sur ce numéro. Pas de publicité.',
@@ -20,7 +20,7 @@ export default function WhatsAppOptIn({
       <WhatsappLogo size={18} weight="fill" className="mt-px shrink-0 text-[#25D366]" aria-hidden="true" />
       <span className="min-w-0">
         <span className="block text-[13px] font-semibold leading-snug text-ink">
-          Vos billets seront aussi envoyés sur WhatsApp
+          Vos billets seront envoyés sur WhatsApp
         </span>
         <span className="mt-0.5 block text-[11px] leading-relaxed text-ink-mute/85">{helper}</span>
       </span>

@@ -82,7 +82,8 @@ describe('Checkout — billets WhatsApp automatiques', () => {
     await screen.findByText('Payer avec');
     expect(ticketNotice()).toBeNull();
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
-    expect(ticketNotice()!.textContent).toMatch(/seront aussi envoyés sur WhatsApp/);
+    expect(ticketNotice()!.textContent).toMatch(/seront envoyés sur WhatsApp/);
+    expect(ticketNotice()!.textContent).not.toMatch(/aussi/);
     expect(ticketNotice()!.querySelector('input')).toBeNull();
   });
 
@@ -104,6 +105,8 @@ describe('Checkout — billets WhatsApp automatiques', () => {
     fireEvent.change(cardPhone()!, { target: { value: '70 12 34 56' } });
     expect(ticketNotice()!.textContent).toMatch(/sur le téléphone ci-dessus/);
     expect(ticketNotice()!.querySelector('input')).toBeNull();
+    fireEvent.change(document.getElementById('guest-checkout-email')!, { target: { value: 'invite@example.com' } });
+    expect(ticketNotice()).toBeNull();
   });
 
   it('Payer with a number: the phone is saved on the order with the guest token, then payment continues', async () => {

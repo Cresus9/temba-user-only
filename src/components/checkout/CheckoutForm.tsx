@@ -35,6 +35,12 @@ const DEFAULT_DIAL_CODE = '+226';
 /** Temba support line on WhatsApp (same link as the footer and the Support page). */
 const SUPPORT_WHATSAPP = 'https://wa.me/22674750815';
 
+/** A real inbox. Phone-only accounts use `<digits>@temba.temp` and are not an inbox. */
+function isRealInbox(email?: string | null) {
+  const text = (email || '').trim().toLowerCase();
+  return text.includes('@') && !text.endsWith('@temba.temp');
+}
+
 /** Combine selected dial code + local digits. Defaults to Burkina (+226). */
 function toInternationalPhone(raw: string, countryCode: string = DEFAULT_DIAL_CODE): string {
   const digits = (raw || '').replace(/\D/g, '');
@@ -122,6 +128,8 @@ export default function CheckoutForm({
     saveMethod: false
   });
   const waNumber = formData.phone.replace(/\D/g, '').length >= 6 ? toInternationalPhone(formData.phone, phoneCountryCode) : '';
+  // One channel: a real inbox gets the tickets by e-mail. Otherwise they go on WhatsApp.
+  const showWhatsAppTicketNotice = waNumber !== '' && !isRealInbox(isGuestCheckout ? formData.email : user?.email);
   const selections = useMemo(() => Object.entries(tickets).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity: Number(quantity), price: 0 })), [tickets]);
 
   // Fetch prices for selections. The first render is all zeros, so Meta waits for prices (not fees).
@@ -1459,7 +1467,7 @@ export default function CheckoutForm({
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
                     <div className="mt-3">
-                      {waNumber !== '' && <WhatsAppOptIn />}
+                      {showWhatsAppTicketNotice && <WhatsAppOptIn />}
                       <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
                     </div>
                     {formData.provider !== 'orange' && (
@@ -1737,7 +1745,9 @@ export default function CheckoutForm({
                       </div>
                       {waNumber !== '' && (
                         <>
-                          <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
+                          {showWhatsAppTicketNotice && (
+                            <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
+                          )}
                           <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
                         </>
                       )}

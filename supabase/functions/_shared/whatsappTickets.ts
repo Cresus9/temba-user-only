@@ -8,9 +8,11 @@
  *    With no env vars it does not even query the database.
  *  - Kill switch: unless WHATSAPP_SEND_ENABLED=true, only numbers in WHATSAPP_TEST_ALLOWLIST get a message
  *    (checked before anything is written, so a skipped buyer can still be sent later).
- *  - Paid orders: send whenever a phone resolves, even if orders.whatsapp_opt_in is false
- *    (mobile app orders often leave that flag false and whatsapp_phone null).
- *    Phone order: orders.whatsapp_phone, payment phone, profiles.phone, `<digits>@temba.temp`, then guest_orders.phone.
+ *  - Paid orders use one channel (ticketChannel.ts). A real inbox gets e-mail only, so this
+ *    sender skips with email_channel. Phone-only accounts and guests with no real e-mail get
+ *    WhatsApp. A ticket e-mail already recorded on the payment skips WhatsApp (email_already_sent).
+ *    Account phone: whatsapp_phone, payment, profile, `<digits>@temba.temp`.
+ *    Guest phone: payment, whatsapp_phone, guest_orders.phone.
  *  - Free-ticket claims still require orders.whatsapp_opt_in (claim-free-ticket sets it only when a number was given).
  *  - If the migration is not applied yet (missing column or table) it is a no-op.
  *  - At most one message per order: a whatsapp_messages row (unique order_id) is claimed first.
@@ -27,9 +29,14 @@ import {
   type WhatsAppConfig,
 } from "./whatsappCloud.ts";
 import {
+  choosePaidTicketChannel,
+  phoneForPaidWhatsApp,
+  readAuthEmail,
+} from "./ticketChannel.ts";
+import { realEmail } from "./email.ts";
+import {
   maskE164,
   normalizeE164,
-  phoneFromTembaTempEmail,
   readPaymentPhone,
   resolveBuyerWhatsAppPhone,
   toWaId,
@@ -92,6 +99,7 @@ export async function sendWhatsAppTicketsForPayment(
       paymentPhone: readPaymentPhone(meta),
       paymentEmail: (meta as any).email,
       requireOptIn: false,
+      emailAlreadySent: Boolean((meta as any).ticket_email_sent_at),
     }, deps);
   } catch (err) {
     // Same containment as before: never throw back into finalize-order.
@@ -130,19 +138,6 @@ export async function sendWhatsAppTicketsForOrder(
   }
 }
 
-async function readAuthEmail(supabase: any, userId: string): Promise<string | null> {
-  try {
-    const getUser = supabase?.auth?.admin?.getUserById;
-    if (typeof getUser !== "function") return null;
-    const { data, error } = await getUser.call(supabase.auth.admin, userId);
-    if (error) return null;
-    const email = data?.user?.email;
-    return typeof email === "string" ? email : null;
-  } catch {
-    return null;
-  }
-}
-
 async function sendForOrder(
   supabase: any,
   orderId: string,
@@ -153,6 +148,7 @@ async function sendForOrder(
     paymentPhone: unknown;
     paymentEmail: unknown;
     requireOptIn: boolean;
+    emailAlreadySent?: boolean;
   },
   deps: WhatsAppDeps,
 ): Promise<WhatsAppOutcome> {
@@ -167,7 +163,7 @@ async function sendForOrder(
       .maybeSingle();
     if (orderErr) return skip("migration_not_applied");
     if (!order?.id || order.status !== "COMPLETED") return skip("order_not_completed");
-    // Free claims only. Paid orders send whenever a phone resolves (app orders leave opt-in false).
+    // Free claims only. Paid orders are decided by choosePaidTicketChannel.
     if (ctx.requireOptIn && order.whatsapp_opt_in !== true) return skip("no_opt_in");
 
     const { data: guest } = await supabase
@@ -184,27 +180,38 @@ async function sendForOrder(
         .maybeSingle();
       profile = data;
     }
-    let resolved = resolveBuyerWhatsAppPhone({
-      whatsappPhone: order.whatsapp_phone,
-      paymentPhone: ctx.paymentPhone,
-      profilePhone: profile?.phone,
-      emails: [profile?.email, order.guest_email, guest?.email, ctx.paymentEmail],
-    });
+    let resolved: { phone: string; source: BuyerPhoneSource } | null = null;
+    if (ctx.requireOptIn) {
+      // Free claims keep the old lookup. Paid orders use phoneForPaidWhatsApp below.
+      resolved = resolveBuyerWhatsAppPhone({
+        whatsappPhone: order.whatsapp_phone,
+        paymentPhone: ctx.paymentPhone,
+        profilePhone: profile?.phone,
+        guestPhone: guest?.phone,
+        emails: [profile?.email, order.guest_email, guest?.email, ctx.paymentEmail],
+      });
+    } else {
+      let authEmail: string | null = null;
+      if (order.user_id && !realEmail(profile?.email)) {
+        authEmail = await readAuthEmail(supabase, order.user_id);
+      }
+      const channel = choosePaidTicketChannel({
+        hasAccount: Boolean(order.user_id),
+        accountEmails: [profile?.email, authEmail],
+        guestEmails: [guest?.email, order.guest_email],
+      });
+      if (channel === "email") return skip("email_channel");
+      if (ctx.emailAlreadySent) return skip("email_already_sent");
+      resolved = phoneForPaidWhatsApp({
+        hasAccount: Boolean(order.user_id),
+        whatsappPhone: order.whatsapp_phone,
+        paymentPhone: ctx.paymentPhone,
+        profilePhone: profile?.phone,
+        guestPhone: guest?.phone,
+        accountEmails: [profile?.email, authEmail],
+      });
+    }
     let source: BuyerPhoneSource | null = resolved?.source ?? null;
-    if (!resolved && order.user_id) {
-      const fromAuth = phoneFromTembaTempEmail(await readAuthEmail(supabase, order.user_id));
-      if (fromAuth) {
-        resolved = { phone: fromAuth, source: "account_email" };
-        source = "account_email";
-      }
-    }
-    if (!resolved) {
-      const guestPhone = normalizeE164(guest?.phone);
-      if (guestPhone) {
-        resolved = { phone: guestPhone, source: "guest" };
-        source = "guest";
-      }
-    }
     const phone = resolved?.phone ?? null;
     if (!phone || !source) return skip("no_valid_phone");
 

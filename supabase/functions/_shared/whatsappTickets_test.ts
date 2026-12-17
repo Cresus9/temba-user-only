@@ -111,7 +111,7 @@ Deno.test("happy path: claims the order, sends the template with the ticket link
   assertEquals(done.payload.wa_message_id, "wamid.OK");
 });
 
-Deno.test("paid phone priority: order, payment, profile, temba.temp, then guest — opt-in not required", async () => {
+Deno.test("paid phone priority for a phone-only buyer — opt-in not required", async () => {
   const appOrder = { ...baseRows().orders, whatsapp_opt_in: false, whatsapp_phone: null, user_id: "u1" };
 
   // Payment phone beats profile, account email and guest (mobile money / app orders).
@@ -164,24 +164,25 @@ Deno.test("paid phone priority: order, payment, profile, temba.temp, then guest 
   );
   assertEquals(f.calls[0].body.to, "22673000000");
 
-  // orders.guest_email placeholder when there is no profile.
+  // A @temba.temp guest address is not a phone and not an inbox.
   f = fakeFetch();
-  await sendWhatsAppTicketsForPayment(
+  const placeholderOnly = await sendWhatsAppTicketsForPayment(
     fakeSupabase(baseRows({
-      orders: { ...appOrder, user_id: null, guest_email: "22676000000@temba.temp" },
+      orders: { ...appOrder, user_id: null, whatsapp_phone: null, guest_email: "22676000000@temba.temp" },
       guest_orders: null,
       payments: { id: "pay1", order_id: "ord1", metadata: {} },
     })),
     "pay1", { config, gate, fetchFn: f.fn, loadPackage },
   );
-  assertEquals(f.calls[0].body.to, "22676000000");
+  assertEquals(placeholderOnly, { status: "skipped", reason: "no_valid_phone" });
+  assertEquals(f.calls.length, 0);
 
-  // Auth login email when the profile has a real inbox and no phone.
+  // Auth login `<digits>@temba.temp` when the profile has no phone and no real inbox.
   f = fakeFetch();
   const authDb = fakeSupabase(baseRows({
     orders: appOrder,
-    guest_orders: { name: "Awa", phone: "+22699999999", email: "buyer@gmail.com" },
-    profiles: { name: "Awa", phone: null, email: "buyer@gmail.com" },
+    guest_orders: null,
+    profiles: { name: "Awa", phone: null, email: null },
     payments: { id: "pay1", order_id: "ord1", metadata: {} },
   }), {
     auth: { admin: { getUserById: () => Promise.resolve({ data: { user: { email: "22675000000@temba.temp" } }, error: null }) } },
@@ -189,18 +190,20 @@ Deno.test("paid phone priority: order, payment, profile, temba.temp, then guest 
   await sendWhatsAppTicketsForPayment(authDb, "pay1", { config, gate, fetchFn: f.fn, loadPackage });
   assertEquals(f.calls[0].body.to, "22675000000");
 
-  // Auth lookup throwing is non-fatal: guest_orders.phone is still used.
+  // A real profile inbox is e-mail only, even if auth lookup would throw and a guest phone exists.
   f = fakeFetch();
-  const throwingAuth = fakeSupabase(baseRows({
-    orders: appOrder,
-    profiles: { name: "Awa", phone: null, email: "buyer@gmail.com" },
-    payments: { id: "pay1", order_id: "ord1", metadata: {} },
-  }), {
-    auth: { admin: { getUserById: () => { throw new Error("auth down"); } } },
-  });
-  const guestFallback = await sendWhatsAppTicketsForPayment(throwingAuth, "pay1", { config, gate, fetchFn: f.fn, loadPackage });
-  assertEquals(guestFallback.status, "sent");
-  assertEquals(f.calls[0].body.to, "22699999999");
+  const realInbox = await sendWhatsAppTicketsForPayment(
+    fakeSupabase(baseRows({
+      orders: appOrder,
+      profiles: { name: "Awa", phone: "+22671000000", email: "buyer@gmail.com" },
+      payments: { id: "pay1", order_id: "ord1", metadata: { phone: "22672000000" } },
+    }), {
+      auth: { admin: { getUserById: () => { throw new Error("auth down"); } } },
+    }),
+    "pay1", { config, gate, fetchFn: f.fn, loadPackage },
+  );
+  assertEquals(realInbox, { status: "skipped", reason: "email_channel" });
+  assertEquals(f.calls.length, 0);
 
   // Guest phone alone, no account.
   f = fakeFetch();
@@ -209,6 +212,29 @@ Deno.test("paid phone priority: order, payment, profile, temba.temp, then guest 
     "pay1", { config, gate, fetchFn: f.fn, loadPackage },
   );
   assertEquals(f.calls[0].body.to, "22699999999");
+});
+
+Deno.test("guest with a real email: no WhatsApp", async () => {
+  const f = fakeFetch();
+  const db = fakeSupabase(baseRows({
+    guest_orders: { name: "Awa", phone: "+22699999999", email: "invite@example.com" },
+    payments: { id: "pay1", order_id: "ord1", metadata: { phone: "22672000000" } },
+  }));
+  const out = await sendWhatsAppTicketsForPayment(db, "pay1", { config, gate, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "skipped", reason: "email_channel" });
+  assertEquals(f.calls.length, 0);
+  assertEquals(db.log.some((l) => l.op === "insert"), false);
+});
+
+Deno.test("ticket email already sent: a later call does not send WhatsApp", async () => {
+  const f = fakeFetch();
+  const db = fakeSupabase(baseRows({
+    payments: { id: "pay1", order_id: "ord1", metadata: { phone: "22672000000", ticket_email_sent_at: "2026-12-01T00:00:00Z" } },
+  }));
+  const out = await sendWhatsAppTicketsForPayment(db, "pay1", { config, gate, fetchFn: f.fn, loadPackage });
+  assertEquals(out, { status: "skipped", reason: "email_already_sent" });
+  assertEquals(f.calls.length, 0);
+  assertEquals(db.log.some((l) => l.op === "insert"), false);
 });
 
 Deno.test("no usable phone: nothing sent", async () => {
