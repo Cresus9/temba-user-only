@@ -99,6 +99,26 @@ Deno.test("already-sent guards do not open the other channel", async () => {
   assertEquals(waFirst.calls, []);
 });
 
+Deno.test("auth is read once and that decision is what the sender receives", async () => {
+  let lookups = 0;
+  let seen: { channel: string; authEmail: string | null } | null = null;
+  const out = await deliverPaidOrderTickets(fakeDb({
+    payments: { id: "pay1", order_id: "ord1", metadata: {} },
+    orders: completed,
+    profiles: { email: null },
+  }), "pay1", {
+    readAuthEmail: async () => {
+      lookups += 1;
+      return "awa@example.com";
+    },
+    sendEmail: async (_db, _id, decision) => { seen = decision; },
+    sendWhatsApp: async () => { throw new Error("whatsapp should not run"); },
+  });
+  assertEquals(out, { channel: "email" });
+  assertEquals(lookups, 1);
+  assertEquals(seen, { channel: "email", authEmail: "awa@example.com" });
+});
+
 Deno.test("a sender throw stays inside delivery", async () => {
   const out = await deliverPaidOrderTickets(fakeDb({
     payments: { id: "pay1", order_id: "ord1", metadata: {} },

@@ -4,6 +4,7 @@ import React from 'react';
 
 // No network, no payments: every dependency that could write is mocked.
 const rpcMock = vi.hoisted(() => vi.fn());
+const authState = vi.hoisted(() => ({ user: null as { email?: string } | null, profile: null as { email?: string } | null }));
 vi.mock('react-hot-toast', () => {
   const t: any = vi.fn();
   t.error = vi.fn();
@@ -11,7 +12,7 @@ vi.mock('react-hot-toast', () => {
   return { default: t, toast: t };
 });
 vi.mock('../../../context/AuthContext', () => ({
-  useAuth: () => ({ user: null, login: vi.fn() }),
+  useAuth: () => ({ user: authState.user, profile: authState.profile, login: vi.fn() }),
 }));
 vi.mock('../../../lib/supabase-client', () => ({
   supabase: {
@@ -72,6 +73,8 @@ const fillOrangeOtp = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.user = null;
+  authState.profile = null;
   rpcMock.mockResolvedValue({ data: { success: true }, error: null });
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -84,6 +87,24 @@ describe('Checkout — billets WhatsApp automatiques', () => {
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     expect(ticketNotice()!.textContent).toMatch(/seront envoyés sur WhatsApp/);
     expect(ticketNotice()!.textContent).not.toMatch(/aussi/);
+  });
+
+  it('signed-in phone login with a real profile email does not promise WhatsApp', async () => {
+    authState.user = { email: '22670123456@temba.temp' };
+    authState.profile = { email: 'awa@example.com' };
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    expect(ticketNotice()).toBeNull();
+  });
+
+  it('signed-in phone-only account shows the WhatsApp notice', async () => {
+    authState.user = { email: '22670123456@temba.temp' };
+    authState.profile = { email: '22670123456@temba.temp' };
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
+    expect(ticketNotice()!.textContent).toMatch(/seront envoyés sur WhatsApp/);
     expect(ticketNotice()!.querySelector('input')).toBeNull();
   });
 

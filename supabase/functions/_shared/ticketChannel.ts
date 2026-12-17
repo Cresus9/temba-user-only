@@ -12,6 +12,12 @@ import {
 
 export type PaidTicketChannel = "email" | "whatsapp";
 
+/** One decision for a delivery. Senders reuse it and do not read auth again. */
+export type PaidChannelDecision = {
+  channel: PaidTicketChannel;
+  authEmail: string | null;
+};
+
 export type PaidChannelInput = {
   /** True when orders.user_id is set. */
   hasAccount: boolean;

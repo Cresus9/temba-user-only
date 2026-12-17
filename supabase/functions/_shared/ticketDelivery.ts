@@ -9,6 +9,7 @@ import {
   choosePaidTicketChannel,
   readAuthEmail,
   whatsAppHoldsChannel,
+  type PaidChannelDecision,
   type PaidTicketChannel,
 } from "./ticketChannel.ts";
 import { realEmail } from "./email.ts";
@@ -19,8 +20,8 @@ export type DeliveryResult =
   | { channel: "skipped"; reason: string };
 
 export type DeliveryDeps = {
-  sendEmail?: (supabase: any, paymentId: string) => Promise<void>;
-  sendWhatsApp?: (supabase: any, paymentId: string) => Promise<unknown>;
+  sendEmail?: (supabase: any, paymentId: string, decision: PaidChannelDecision) => Promise<void>;
+  sendWhatsApp?: (supabase: any, paymentId: string, decision: PaidChannelDecision) => Promise<unknown>;
   readAuthEmail?: (supabase: any, userId: string) => Promise<string | null>;
 };
 
@@ -35,7 +36,7 @@ export async function deliverPaidOrderTickets(
   deps: DeliveryDeps = {},
 ): Promise<DeliveryResult> {
   const sendEmail = deps.sendEmail ?? sendTicketEmailForPayment;
-  const sendWhatsApp = deps.sendWhatsApp ?? ((db, id) => sendWhatsAppTicketsForPayment(db, id));
+  const sendWhatsApp = deps.sendWhatsApp ?? ((db, id, decision) => sendWhatsAppTicketsForPayment(db, id, {}, decision));
   const authEmailOf = deps.readAuthEmail ?? readAuthEmail;
   try {
     const { data: payment, error: payErr } = await supabase
@@ -93,12 +94,13 @@ export async function deliverPaidOrderTickets(
       waHolds = false;
     }
 
+    const decision: PaidChannelDecision = { channel, authEmail };
     if (channel === "email") {
       if (waHolds) {
         console.log("[ticket-delivery] email skipped, whatsapp already holds", order.id);
         return { channel: "skipped", reason: "whatsapp_already_sent" };
       }
-      await sendEmail(supabase, paymentId);
+      await sendEmail(supabase, paymentId, decision);
       return { channel: "email" };
     }
 
@@ -106,7 +108,7 @@ export async function deliverPaidOrderTickets(
       console.log("[ticket-delivery] whatsapp skipped, email already sent", order.id);
       return { channel: "skipped", reason: "email_already_sent" };
     }
-    await sendWhatsApp(supabase, paymentId);
+    await sendWhatsApp(supabase, paymentId, decision);
     return { channel: "whatsapp" };
   } catch (err) {
     console.error("[ticket-delivery] failed, order kept:", shortError(err));

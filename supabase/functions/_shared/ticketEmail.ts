@@ -11,7 +11,12 @@ import {
   realEmail,
   type TicketEmailInput,
 } from "./email.ts";
-import { choosePaidTicketChannel, readAuthEmail, whatsAppHoldsChannel } from "./ticketChannel.ts";
+import {
+  choosePaidTicketChannel,
+  readAuthEmail,
+  whatsAppHoldsChannel,
+  type PaidChannelDecision,
+} from "./ticketChannel.ts";
 import { buildTicketPdf, qrPng, ticketQrPayload, type PdfAssets } from "./ticketPdf.ts";
 
 const TZ = "Africa/Ouagadougou";
@@ -126,7 +131,11 @@ async function pdfAssets(): Promise<PdfAssets> {
   };
 }
 
-export async function sendTicketEmailForPayment(supabase: any, paymentId: string) {
+export async function sendTicketEmailForPayment(
+  supabase: any,
+  paymentId: string,
+  decision?: PaidChannelDecision,
+) {
   const { data: payment, error } = await supabase
     .from("payments")
     .select("id, order_id, payment_method, completed_at, metadata, charge_currency, charge_amount_minor")
@@ -174,12 +183,13 @@ export async function sendTicketEmailForPayment(supabase: any, paymentId: string
       .maybeSingle();
     profile = data;
   }
-  let authEmail: string | null = null;
-  if (order.user_id && !realEmail(profile?.email)) {
+  // Reuse the delivery decision when finalize-order already read auth. A second lookup can
+  // disagree (admin error returns null) and then both channels no-op.
+  let authEmail = decision?.authEmail ?? null;
+  if (!decision && order.user_id && !realEmail(profile?.email)) {
     authEmail = await readAuthEmail(supabase, order.user_id);
   }
-  // One channel. Phone-only buyers are sent on WhatsApp and must not also get this e-mail.
-  const channel = choosePaidTicketChannel({
+  const channel = decision?.channel ?? choosePaidTicketChannel({
     hasAccount: Boolean(order.user_id),
     accountEmails: [profile?.email, authEmail],
     guestEmails: [guest?.email, order.guest_email],

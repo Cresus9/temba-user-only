@@ -78,7 +78,7 @@ export default function CheckoutForm({
   onSuccess,
   onCreateAccount,
 }: CheckoutFormProps) {
-  const { user, login } = useAuth();
+  const { user, profile, login } = useAuth();
   // Single date: event_date_id as before. Several dates: event_date_id null + line_allocations.
   const { event_date_id: eventDateId, line_allocations: lineAllocations } = orderDateFields(eventDateIdProp, lineAllocationsProp);
   const multiDateOrder = Boolean(lineAllocations && lineAllocations.length);
@@ -128,8 +128,9 @@ export default function CheckoutForm({
     saveMethod: false
   });
   const waNumber = formData.phone.replace(/\D/g, '').length >= 6 ? toInternationalPhone(formData.phone, phoneCountryCode) : '';
-  // One channel: a real inbox gets the tickets by e-mail. Otherwise they go on WhatsApp.
-  const showWhatsAppTicketNotice = waNumber !== '' && !isRealInbox(isGuestCheckout ? formData.email : user?.email);
+  // Same order as paid delivery: a real profiles.email wins, otherwise the login email.
+  const signedInInbox = isRealInbox(profile?.email) ? profile.email : user?.email;
+  const showWhatsAppTicketNotice = waNumber !== '' && !isRealInbox(isGuestCheckout ? formData.email : signedInInbox);
   const selections = useMemo(() => Object.entries(tickets).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity: Number(quantity), price: 0 })), [tickets]);
 
   // Fetch prices for selections. The first render is all zeros, so Meta waits for prices (not fees).

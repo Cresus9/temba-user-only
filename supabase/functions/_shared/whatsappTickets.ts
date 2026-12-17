@@ -32,6 +32,7 @@ import {
   choosePaidTicketChannel,
   phoneForPaidWhatsApp,
   readAuthEmail,
+  type PaidChannelDecision,
 } from "./ticketChannel.ts";
 import { realEmail } from "./email.ts";
 import {
@@ -77,6 +78,7 @@ export async function sendWhatsAppTicketsForPayment(
   supabase: any,
   paymentId: string,
   deps: WhatsAppDeps = {},
+  decision?: PaidChannelDecision,
 ): Promise<WhatsAppOutcome> {
   try {
     const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
@@ -100,6 +102,7 @@ export async function sendWhatsAppTicketsForPayment(
       paymentEmail: (meta as any).email,
       requireOptIn: false,
       emailAlreadySent: Boolean((meta as any).ticket_email_sent_at),
+      decision,
     }, deps);
   } catch (err) {
     // Same containment as before: never throw back into finalize-order.
@@ -149,6 +152,7 @@ async function sendForOrder(
     paymentEmail: unknown;
     requireOptIn: boolean;
     emailAlreadySent?: boolean;
+    decision?: PaidChannelDecision;
   },
   deps: WhatsAppDeps,
 ): Promise<WhatsAppOutcome> {
@@ -191,11 +195,11 @@ async function sendForOrder(
         emails: [profile?.email, order.guest_email, guest?.email, ctx.paymentEmail],
       });
     } else {
-      let authEmail: string | null = null;
-      if (order.user_id && !realEmail(profile?.email)) {
+      let authEmail = ctx.decision?.authEmail ?? null;
+      if (!ctx.decision && order.user_id && !realEmail(profile?.email)) {
         authEmail = await readAuthEmail(supabase, order.user_id);
       }
-      const channel = choosePaidTicketChannel({
+      const channel = ctx.decision?.channel ?? choosePaidTicketChannel({
         hasAccount: Boolean(order.user_id),
         accountEmails: [profile?.email, authEmail],
         guestEmails: [guest?.email, order.guest_email],
