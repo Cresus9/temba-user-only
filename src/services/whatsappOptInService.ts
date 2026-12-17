@@ -1,7 +1,8 @@
 import { supabase } from '../lib/supabase-client';
 
 /**
- * Records "send my tickets on WhatsApp" for an order, through the set_order_whatsapp_opt_in RPC.
+ * Stores the checkout phone on the order (set_order_whatsapp_opt_in) so ticket delivery can use it first.
+ * Paid orders are sent on WhatsApp whenever any valid phone resolves, even if this call never runs.
  *
  * Never blocks or breaks checkout:
  *  - If the RPC does not exist yet (migration not applied) or fails, the error is swallowed.
@@ -19,7 +20,7 @@ export interface RecordWhatsAppOptInInput {
 const OPT_IN_TIMEOUT_MS = 3000;
 
 export async function recordWhatsAppOptIn(input: RecordWhatsAppOptInInput): Promise<boolean> {
-  // Opt-out is the default stored on the order, so there is nothing to write.
+  // No number to store: paid delivery still resolves a phone later from the payment or the profile.
   if (!input.orderId || !input.optIn) return false;
   try {
     const call = supabase

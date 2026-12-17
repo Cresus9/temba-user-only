@@ -8,10 +8,16 @@
  *    With no env vars it does not even query the database.
  *  - Kill switch: unless WHATSAPP_SEND_ENABLED=true, only numbers in WHATSAPP_TEST_ALLOWLIST get a message
  *    (checked before anything is written, so a skipped buyer can still be sent later).
- *  - Sends only when orders.whatsapp_opt_in is true (set by the checkout via set_order_whatsapp_opt_in).
- *    If the migration is not applied yet (missing column or table) it is also a no-op.
+ *  - Paid orders use one channel (ticketChannel.ts). A real inbox gets e-mail only, so this
+ *    sender skips with email_channel. Phone-only accounts and guests with no real e-mail get
+ *    WhatsApp. A ticket e-mail already recorded on the payment skips WhatsApp (email_already_sent).
+ *    Account phone: whatsapp_phone, payment, profile, `<digits>@temba.temp`.
+ *    Guest phone: payment, whatsapp_phone, guest_orders.phone.
+ *  - Free-ticket claims still require orders.whatsapp_opt_in (claim-free-ticket sets it only when a number was given).
+ *  - If the migration is not applied yet (missing column or table) it is a no-op.
  *  - At most one message per order: a whatsapp_messages row (unique order_id) is claimed first.
  *    A failure is recorded on that row and is NOT retried automatically.
+ *  - A send error never throws back to finalize-order.
  */
 import {
   gateAllows,
@@ -22,7 +28,21 @@ import {
   type SendGate,
   type WhatsAppConfig,
 } from "./whatsappCloud.ts";
-import { maskE164, normalizeE164, toWaId } from "./whatsappPhone.ts";
+import {
+  choosePaidTicketChannel,
+  phoneForPaidWhatsApp,
+  readAuthEmail,
+  type PaidChannelDecision,
+} from "./ticketChannel.ts";
+import { realEmail } from "./email.ts";
+import {
+  maskE164,
+  normalizeE164,
+  readPaymentPhone,
+  resolveBuyerWhatsAppPhone,
+  toWaId,
+  type BuyerPhoneSource,
+} from "./whatsappPhone.ts";
 import type { TicketPackage } from "./whatsappTicketData.ts";
 
 export type WhatsAppOutcome =
@@ -58,6 +78,7 @@ export async function sendWhatsAppTicketsForPayment(
   supabase: any,
   paymentId: string,
   deps: WhatsAppDeps = {},
+  decision?: PaidChannelDecision,
 ): Promise<WhatsAppOutcome> {
   try {
     const config = deps.config === undefined ? readWhatsAppConfig() : deps.config;
@@ -73,7 +94,16 @@ export async function sendWhatsAppTicketsForPayment(
       .maybeSingle();
     if (payErr || !payment?.order_id) return skip("payment_unreadable");
     const meta = payment.metadata && typeof payment.metadata === "object" ? payment.metadata : {};
-    return await sendForOrder(supabase, payment.order_id, { config, gate, paymentId: payment.id, paymentPhone: (meta as any).phone }, deps);
+    return await sendForOrder(supabase, payment.order_id, {
+      config,
+      gate,
+      paymentId: payment.id,
+      paymentPhone: readPaymentPhone(meta),
+      paymentEmail: (meta as any).email,
+      requireOptIn: false,
+      emailAlreadySent: Boolean((meta as any).ticket_email_sent_at),
+      decision,
+    }, deps);
   } catch (err) {
     // Same containment as before: never throw back into finalize-order.
     console.error("[whatsapp-tickets] failed, order and email kept:", shortError(err));
@@ -82,9 +112,9 @@ export async function sendWhatsAppTicketsForPayment(
 }
 
 /**
- * Free-ticket claim (claim-free-ticket): same template, kill switch, opt-in check and one-message-per-order
- * claim as paid orders, but the order has no payment. claim-free-ticket sets orders.whatsapp_opt_in and
- * orders.whatsapp_phone first, only when the claimant gave a phone number. Never throws.
+ * Free-ticket claim (claim-free-ticket): same template, kill switch and one-message-per-order
+ * claim as paid orders, but the order has no payment. Still requires whatsapp_opt_in: claim-free-ticket
+ * sets it and orders.whatsapp_phone only when the claimant gave a phone number. Never throws.
  */
 export async function sendWhatsAppTicketsForOrder(
   supabase: any,
@@ -97,7 +127,14 @@ export async function sendWhatsAppTicketsForOrder(
     const gate = deps.gate ?? readSendGate(undefined, (raw) => normalizeE164(raw));
     if (!gate.enabled && gate.allowlist.length === 0) return skip("send_disabled");
     if (!orderId) return skip("order_not_completed");
-    return await sendForOrder(supabase, orderId, { config, gate, paymentId: null, paymentPhone: null }, deps);
+    return await sendForOrder(supabase, orderId, {
+      config,
+      gate,
+      paymentId: null,
+      paymentPhone: null,
+      paymentEmail: null,
+      requireOptIn: true,
+    }, deps);
   } catch (err) {
     console.error("[whatsapp-tickets] failed, ticket kept:", shortError(err));
     return { status: "failed", error: shortError(err) };
@@ -107,7 +144,16 @@ export async function sendWhatsAppTicketsForOrder(
 async function sendForOrder(
   supabase: any,
   orderId: string,
-  ctx: { config: WhatsAppConfig; gate: SendGate; paymentId: string | null; paymentPhone: unknown },
+  ctx: {
+    config: WhatsAppConfig;
+    gate: SendGate;
+    paymentId: string | null;
+    paymentPhone: unknown;
+    paymentEmail: unknown;
+    requireOptIn: boolean;
+    emailAlreadySent?: boolean;
+    decision?: PaidChannelDecision;
+  },
   deps: WhatsAppDeps,
 ): Promise<WhatsAppOutcome> {
   const { config, gate } = ctx;
@@ -116,30 +162,62 @@ async function sendForOrder(
     // Selecting the new columns fails until the migration is applied: that is the "off" state.
     const { data: order, error: orderErr } = await supabase
       .from("orders")
-      .select("id, user_id, event_id, event_date_id, status, whatsapp_opt_in, whatsapp_phone")
+      .select("id, user_id, event_id, event_date_id, status, guest_email, whatsapp_opt_in, whatsapp_phone")
       .eq("id", orderId)
       .maybeSingle();
     if (orderErr) return skip("migration_not_applied");
     if (!order?.id || order.status !== "COMPLETED") return skip("order_not_completed");
-    if (order.whatsapp_opt_in !== true) return skip("no_opt_in");
+    // Free claims only. Paid orders are decided by choosePaidTicketChannel.
+    if (ctx.requireOptIn && order.whatsapp_opt_in !== true) return skip("no_opt_in");
 
     const { data: guest } = await supabase
       .from("guest_orders")
-      .select("name, phone")
+      .select("name, email, phone")
       .eq("order_id", order.id)
       .maybeSingle();
-    let profile: { name?: string | null; phone?: string | null } | null = null;
+    let profile: { name?: string | null; email?: string | null; phone?: string | null } | null = null;
     if (order.user_id) {
-      const { data } = await supabase.from("profiles").select("name, phone").eq("user_id", order.user_id).maybeSingle();
+      const { data } = await supabase
+        .from("profiles")
+        .select("name, email, phone")
+        .eq("user_id", order.user_id)
+        .maybeSingle();
       profile = data;
     }
-    // The number the buyer chose first, then the ones we already hold for the order.
-    const phone =
-      normalizeE164(order.whatsapp_phone) ||
-      normalizeE164(guest?.phone) ||
-      normalizeE164(profile?.phone) ||
-      normalizeE164(ctx.paymentPhone);
-    if (!phone) return skip("no_valid_phone");
+    let resolved: { phone: string; source: BuyerPhoneSource } | null = null;
+    if (ctx.requireOptIn) {
+      // Free claims keep the old lookup. Paid orders use phoneForPaidWhatsApp below.
+      resolved = resolveBuyerWhatsAppPhone({
+        whatsappPhone: order.whatsapp_phone,
+        paymentPhone: ctx.paymentPhone,
+        profilePhone: profile?.phone,
+        guestPhone: guest?.phone,
+        emails: [profile?.email, order.guest_email, guest?.email, ctx.paymentEmail],
+      });
+    } else {
+      let authEmail = ctx.decision?.authEmail ?? null;
+      if (!ctx.decision && order.user_id && !realEmail(profile?.email)) {
+        authEmail = await readAuthEmail(supabase, order.user_id);
+      }
+      const channel = ctx.decision?.channel ?? choosePaidTicketChannel({
+        hasAccount: Boolean(order.user_id),
+        accountEmails: [profile?.email, authEmail],
+        guestEmails: [guest?.email, order.guest_email],
+      });
+      if (channel === "email") return skip("email_channel");
+      if (ctx.emailAlreadySent) return skip("email_already_sent");
+      resolved = phoneForPaidWhatsApp({
+        hasAccount: Boolean(order.user_id),
+        whatsappPhone: order.whatsapp_phone,
+        paymentPhone: ctx.paymentPhone,
+        profilePhone: profile?.phone,
+        guestPhone: guest?.phone,
+        accountEmails: [profile?.email, authEmail],
+      });
+    }
+    let source: BuyerPhoneSource | null = resolved?.source ?? null;
+    const phone = resolved?.phone ?? null;
+    if (!phone || !source) return skip("no_valid_phone");
 
     // Kill switch, before the claim row: nothing is written for a buyer who is not allowed yet.
     if (!gateAllows(gate, phone)) return skip("send_disabled");
@@ -171,7 +249,7 @@ async function sendForOrder(
       .from("whatsapp_messages")
       .update({ wa_message_id: waMessageId, status: "accepted", sent_at: now, updated_at: now, error: null })
       .eq("order_id", order.id);
-    console.log("[whatsapp-tickets] accepted", order.id, maskE164(phone));
+    console.log("[whatsapp-tickets] accepted", order.id, maskE164(phone), source);
     return { status: "sent", waMessageId };
   } catch (err) {
     const message = shortError(err);

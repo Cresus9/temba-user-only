@@ -35,6 +35,12 @@ const DEFAULT_DIAL_CODE = '+226';
 /** Temba support line on WhatsApp (same link as the footer and the Support page). */
 const SUPPORT_WHATSAPP = 'https://wa.me/22674750815';
 
+/** A real inbox. Phone-only accounts use `<digits>@temba.temp` and are not an inbox. */
+function isRealInbox(email?: string | null) {
+  const text = (email || '').trim().toLowerCase();
+  return text.includes('@') && !text.endsWith('@temba.temp');
+}
+
 /** Combine selected dial code + local digits. Defaults to Burkina (+226). */
 function toInternationalPhone(raw: string, countryCode: string = DEFAULT_DIAL_CODE): string {
   const digits = (raw || '').replace(/\D/g, '');
@@ -72,7 +78,7 @@ export default function CheckoutForm({
   onSuccess,
   onCreateAccount,
 }: CheckoutFormProps) {
-  const { user, login } = useAuth();
+  const { user, profile, login } = useAuth();
   // Single date: event_date_id as before. Several dates: event_date_id null + line_allocations.
   const { event_date_id: eventDateId, line_allocations: lineAllocations } = orderDateFields(eventDateIdProp, lineAllocationsProp);
   const multiDateOrder = Boolean(lineAllocations && lineAllocations.length);
@@ -90,9 +96,7 @@ export default function CheckoutForm({
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [nameError, setNameError] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
-  // null = the buyer has not touched the WhatsApp box: it follows "a phone number is entered".
-  const [whatsappChoice, setWhatsappChoice] = useState<boolean | null>(null);
-  // Marketing consent: separate from the ticket message, unchecked until the buyer ticks it.
+  // Marketing consent: separate from the automatic ticket message, unchecked until the buyer ticks it.
   const [marketingOptIn, setMarketingOptIn] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
@@ -124,7 +128,9 @@ export default function CheckoutForm({
     saveMethod: false
   });
   const waNumber = formData.phone.replace(/\D/g, '').length >= 6 ? toInternationalPhone(formData.phone, phoneCountryCode) : '';
-  const whatsappOptIn = whatsappChoice ?? waNumber !== '';
+  // Same order as paid delivery: a real profiles.email wins, otherwise the login email.
+  const signedInInbox = isRealInbox(profile?.email) ? profile.email : user?.email;
+  const showWhatsAppTicketNotice = waNumber !== '' && !isRealInbox(isGuestCheckout ? formData.email : signedInInbox);
   const selections = useMemo(() => Object.entries(tickets).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity: Number(quantity), price: 0 })), [tickets]);
 
   // Fetch prices for selections. The first render is all zeros, so Meta waits for prices (not fees).
@@ -294,10 +300,10 @@ export default function CheckoutForm({
     fetchFXQuote();
   }, [paymentMethod, grandTotal, currency]);
 
-  // Card: the order exists before the card is confirmed, so the WhatsApp choice is saved first
-  // and finalize-order sees it even when the webhook is fast. Never blocks the payment.
+  // Card: the order exists before the card is confirmed, so the delivery number is saved first
+  // and finalize-order can use it even when the webhook is fast. Never blocks the payment.
   const handleStripeOrderCreated = async (orderId: string, guestToken?: string | null) => {
-    await recordWhatsAppOptIn({ orderId, optIn: whatsappOptIn && waNumber !== '', phone: waNumber, guestToken });
+    await recordWhatsAppOptIn({ orderId, optIn: waNumber !== '', phone: waNumber, guestToken });
     await recordWhatsAppMarketingOptIn({ orderId, optIn: marketingOptIn && waNumber !== '', phone: waNumber, guestToken });
   };
 
@@ -646,7 +652,7 @@ export default function CheckoutForm({
           if (result.orderId) noteMetaOrder(result.orderId);
           await recordWhatsAppOptIn({
             orderId: result.orderId,
-            optIn: whatsappOptIn && waNumber !== '',
+            optIn: waNumber !== '',
             phone: waNumber,
             guestToken: result.token,
           });
@@ -778,10 +784,10 @@ export default function CheckoutForm({
       }
 
       noteMetaOrder(orderResult.orderId);
-      // Saved before the payment starts, so the ticket message is decided when payment completes.
+      // Saved before the payment starts, so the delivery number is on the order when payment completes.
       await recordWhatsAppOptIn({
         orderId: orderResult.orderId,
-        optIn: whatsappOptIn && waNumber !== '',
+        optIn: waNumber !== '',
         phone: waNumber,
         guestToken,
       });
@@ -1462,7 +1468,7 @@ export default function CheckoutForm({
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
                     <div className="mt-3">
-                      <WhatsAppOptIn checked={whatsappOptIn} onChange={setWhatsappChoice} />
+                      {showWhatsAppTicketNotice && <WhatsAppOptIn />}
                       <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
                     </div>
                     {formData.provider !== 'orange' && (
@@ -1740,11 +1746,9 @@ export default function CheckoutForm({
                       </div>
                       {waNumber !== '' && (
                         <>
-                          <WhatsAppOptIn
-                            checked={whatsappOptIn}
-                            onChange={setWhatsappChoice}
-                            helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité."
-                          />
+                          {showWhatsAppTicketNotice && (
+                            <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
+                          )}
                           <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
                         </>
                       )}
