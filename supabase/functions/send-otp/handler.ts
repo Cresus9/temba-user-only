@@ -9,6 +9,7 @@
  */
 import { gateAllows, sendOtpTemplate, type OtpWhatsAppConfig, type SendGate, DEFAULT_OTP_TEMPLATE_NAME } from "../_shared/whatsappCloud.ts";
 import { countRecentOtpSms, otpSmsBody, sendTwilioSMS, type TwilioConfig } from "../_shared/otpSms.ts";
+import { isOtpWhatsAppMessage } from "../_shared/otpSmsFallback.ts";
 import { toWaId } from "../_shared/whatsappPhone.ts";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -71,6 +72,8 @@ export type OtpExisting = {
   max_attempts: number | null;
 };
 
+export type OtpHourCounts = { sends: number; smsFallbacks: number };
+
 export type SendOtpDb = {
   readOtp(phone: string): Promise<{ data: OtpExisting | null; error: string | null }>;
   saveOtp(row: {
@@ -83,8 +86,56 @@ export type SendOtpDb = {
     updated_at: string;
   }): Promise<{ error: string | null }>;
   rewindCooldown(phone: string, createdAtIso: string): Promise<void>;
-  logWhatsApp(row: Record<string, unknown>): Promise<void>;
+  /** Rows logged for this phone since `sinceIso`. Null when the log cannot be read. */
+  countRecentWhatsAppOtp(phone: string, sinceIso: string): Promise<OtpHourCounts | null>;
+  logWhatsApp(row: Record<string, unknown>): Promise<{ ok: boolean; id?: string | null }>;
+  updateWhatsApp(id: string, patch: Record<string, unknown>): Promise<void>;
 };
+
+const NOT_A_META_SEND = new Set(["whatsapp_disabled", "whatsapp_unconfigured", "whatsapp_unlogged"]);
+
+export type OtpHourRow = {
+  kind?: string | null;
+  template_name?: string | null;
+  status?: string | null;
+  error?: string | null;
+  wa_message_id?: string | null;
+  sms_fallback_at?: string | null;
+};
+
+/** One row counts as a send when Meta was actually called (or a send is in flight). */
+export function summarizeOtpHour(rows: OtpHourRow[], templateName = DEFAULT_OTP_TEMPLATE_NAME): OtpHourCounts {
+  let sends = 0;
+  let smsFallbacks = 0;
+  for (const row of rows) {
+    if (!isOtpWhatsAppMessage(row, templateName)) continue;
+    const err = String(row.error || "");
+    const sentToMeta = Boolean(row.wa_message_id)
+      || row.status === "queued"
+      || row.status === "accepted"
+      || row.status === "sent"
+      || row.status === "delivered"
+      || row.status === "read"
+      || (row.status === "failed" && !NOT_A_META_SEND.has(err));
+    if (!sentToMeta) continue;
+    sends++;
+    if (row.sms_fallback_at || (row.status === "failed" && !row.wa_message_id)) smsFallbacks++;
+  }
+  return { sends, smsFallbacks };
+}
+
+/**
+ * User-facing OTP sends in the last hour. A WhatsApp attempt that also produced
+ * an SMS (sync fallback or the 131026 webhook) counts once. Null only when both
+ * sources are unknown.
+ */
+export function otpSendsInLastHour(wa: OtpHourCounts | null, sms: number | null): number | null {
+  if (!wa && sms == null) return null;
+  const sends = wa?.sends ?? 0;
+  const fallbacks = wa?.smsFallbacks ?? 0;
+  const smsPart = sms == null ? 0 : Math.max(0, sms - fallbacks);
+  return sends + smsPart;
+}
 
 export type SendOtpDeps = {
   db: SendOtpDb;
@@ -104,11 +155,14 @@ function parseChannel(raw: unknown): OtpChannel | "invalid" | "missing" {
   return "invalid";
 }
 
-async function logWhatsApp(deps: SendOtpDeps, row: Record<string, unknown>) {
+async function logWhatsApp(deps: SendOtpDeps, row: Record<string, unknown>): Promise<{ ok: boolean; id: string | null }> {
   try {
-    await deps.db.logWhatsApp(row);
+    const result = await deps.db.logWhatsApp(row);
+    if (!result?.ok) return { ok: false, id: null };
+    return { ok: true, id: result.id ?? null };
   } catch (e) {
     console.error("send-otp whatsapp log failed:", e instanceof Error ? e.message : String(e));
+    return { ok: false, id: null };
   }
 }
 
@@ -175,19 +229,22 @@ export async function handleSendOtp(rawBody: unknown, deps: SendOtpDeps): Promis
       }
     }
 
-    if (deps.twilio) {
-      const recent = await countRecentOtpSms(
+    const sinceIso = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+    const waHour = await deps.db.countRecentWhatsAppOtp(normalizedPhone, sinceIso);
+    const smsHour = deps.twilio
+      ? await countRecentOtpSms(
         {
           accountSid: deps.twilio.accountSid,
           authToken: deps.twilio.authToken,
           toNumber: normalizedPhone,
         },
         deps.fetchFn,
-      );
-      if (recent !== null && recent >= MAX_SENDS_PER_HOUR) {
-        console.log("send-otp hourly cap", { phone: maskPhone(normalizedPhone), recent });
-        return { status: 429, body: { success: false, error: MSG.hourlyCap, retryAfter: 3600 } };
-      }
+      )
+      : null;
+    const recentSends = otpSendsInLastHour(waHour, smsHour);
+    if (recentSends !== null && recentSends >= MAX_SENDS_PER_HOUR) {
+      console.log("send-otp hourly cap", { phone: maskPhone(normalizedPhone), recentSends });
+      return { status: 429, body: { success: false, error: MSG.hourlyCap, retryAfter: 3600 } };
     }
 
     const otpCode = deps.generateCode?.() ?? generateOTP();
@@ -219,36 +276,26 @@ export async function handleSendOtp(rawBody: unknown, deps: SendOtpDeps): Promis
     const templateName = deps.whatsapp?.templateName || DEFAULT_OTP_TEMPLATE_NAME;
 
     if (requested === "auto") {
-      const wa = await tryWhatsApp(deps, normalizedPhone, otpCode);
+      const wa = await tryWhatsApp(deps, normalizedPhone, otpCode, { campaign, templateName, createdAt });
       if (wa.ok) {
-        await logWhatsApp(deps, {
-          kind: "otp",
-          phone: normalizedPhone,
-          template_name: templateName,
-          campaign,
-          wa_message_id: wa.wamid,
-          status: "accepted",
-          error: null,
-          sent_at: createdAt,
-          updated_at: createdAt,
-        });
         console.log("OTP sent on WhatsApp", { phone: maskPhone(normalizedPhone), wamid: wa.wamid });
         return {
           status: 200,
           body: { success: true, message: MSG.sentWhatsApp, phone: normalizedPhone, channel: "whatsapp" },
         };
       }
-
-      await logWhatsApp(deps, {
-        kind: "otp",
-        phone: normalizedPhone,
-        template_name: templateName,
-        campaign,
-        status: "failed",
-        error: wa.reason.slice(0, 500),
-        failed_at: createdAt,
-        updated_at: createdAt,
-      });
+      if (!wa.logged && wa.reason !== "whatsapp_unlogged") {
+        await logWhatsApp(deps, {
+          kind: "otp",
+          phone: normalizedPhone,
+          template_name: templateName,
+          campaign,
+          status: "failed",
+          error: wa.reason.slice(0, 500),
+          failed_at: createdAt,
+          updated_at: createdAt,
+        });
+      }
       console.log("WhatsApp OTP skipped, falling back to SMS", {
         phone: maskPhone(normalizedPhone),
         reason: wa.reason.slice(0, 180),
@@ -297,13 +344,39 @@ async function tryWhatsApp(
   deps: SendOtpDeps,
   phone: string,
   code: string,
-): Promise<{ ok: true; wamid: string } | { ok: false; reason: string }> {
-  if (!deps.whatsapp) return { ok: false, reason: "whatsapp_unconfigured" };
-  if (!gateAllows(deps.gate, phone)) return { ok: false, reason: "whatsapp_disabled" };
+  meta: { campaign: string; templateName: string; createdAt: string },
+): Promise<{ ok: true; wamid: string } | { ok: false; reason: string; logged: boolean }> {
+  if (!deps.whatsapp) return { ok: false, reason: "whatsapp_unconfigured", logged: false };
+  if (!gateAllows(deps.gate, phone)) return { ok: false, reason: "whatsapp_disabled", logged: false };
+  // Claim the log row before calling Meta. If the row cannot be stored (migration
+  // not applied yet), do not send: an unlogged WhatsApp OTP would bypass the hourly cap.
+  const claimed = await logWhatsApp(deps, {
+    kind: "otp",
+    phone,
+    template_name: meta.templateName,
+    campaign: meta.campaign,
+    status: "queued",
+    updated_at: meta.createdAt,
+  });
+  if (!claimed.ok || !claimed.id) return { ok: false, reason: "whatsapp_unlogged", logged: false };
   try {
     const wamid = await sendOtpTemplate(deps.whatsapp, { to: toWaId(phone), code }, deps.fetchFn);
+    await deps.db.updateWhatsApp(claimed.id, {
+      wa_message_id: wamid,
+      status: "accepted",
+      error: null,
+      sent_at: meta.createdAt,
+      updated_at: meta.createdAt,
+    });
     return { ok: true, wamid };
   } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    const reason = e instanceof Error ? e.message : String(e);
+    await deps.db.updateWhatsApp(claimed.id, {
+      status: "failed",
+      error: reason.slice(0, 500),
+      failed_at: meta.createdAt,
+      updated_at: meta.createdAt,
+    });
+    return { ok: false, reason, logged: true };
   }
 }

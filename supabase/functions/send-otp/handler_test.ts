@@ -1,6 +1,14 @@
 // deno test --node-modules-dir=none supabase/functions/send-otp/handler_test.ts
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { handleSendOtp, type OtpExisting, type SendOtpDb, type SendOtpDeps } from "./handler.ts";
+import {
+  handleSendOtp,
+  otpSendsInLastHour,
+  summarizeOtpHour,
+  type OtpExisting,
+  type OtpHourCounts,
+  type SendOtpDb,
+  type SendOtpDeps,
+} from "./handler.ts";
 import { DEFAULT_OTP_TEMPLATE_NAME } from "../_shared/whatsappCloud.ts";
 
 const PHONE = "+22670123456";
@@ -49,10 +57,11 @@ function http(opts: {
   return { calls, fetchFn: fetchFn as typeof fetch };
 }
 
-function memory(initial?: OtpExisting | null) {
+function memory(initial?: OtpExisting | null, hour?: OtpHourCounts | null, logOk = true) {
   let row: OtpExisting | null = initial ?? null;
   const logs: Record<string, unknown>[] = [];
   const rewinds: string[] = [];
+  let seq = 0;
   const db: SendOtpDb = {
     readOtp: () => Promise.resolve({ data: row ? { ...row } : null, error: null }),
     saveOtp: (next) => {
@@ -70,8 +79,16 @@ function memory(initial?: OtpExisting | null) {
       if (row) row = { ...row, created_at: createdAt };
       return Promise.resolve();
     },
+    countRecentWhatsAppOtp: () => Promise.resolve(hour === undefined ? { sends: 0, smsFallbacks: 0 } : hour),
     logWhatsApp: (entry) => {
-      logs.push(entry);
+      if (!logOk) return Promise.resolve({ ok: false });
+      const id = `log-${++seq}`;
+      logs.push({ ...entry, id });
+      return Promise.resolve({ ok: true, id });
+    },
+    updateWhatsApp: (id, patch) => {
+      const found = logs.find((entry) => entry.id === id);
+      if (found) Object.assign(found, patch);
       return Promise.resolve();
     },
   };
@@ -241,6 +258,39 @@ Deno.test("cooldown blocks a resend before any send", async () => {
   assertEquals(graphPosts(net.calls).length, 0);
   assertEquals(smsPosts(net.calls).length, 0);
   assertEquals(store.logs.length, 0);
+});
+
+Deno.test("five WhatsApp OTP sends in the last hour block another send", async () => {
+  const net = http({});
+  const store = memory(null, { sends: 5, smsFallbacks: 0 });
+  const result = await handleSendOtp({ phone: PHONE }, deps({ ...store, fetchFn: net.fetchFn }));
+  assertEquals(result.status, 429);
+  assertEquals(graphPosts(net.calls).length, 0);
+  assertEquals(smsPosts(net.calls).length, 0);
+  assertEquals(store.logs.length, 0);
+});
+
+Deno.test("a WhatsApp attempt that also sent SMS counts once toward the cap", () => {
+  assertEquals(otpSendsInLastHour({ sends: 3, smsFallbacks: 3 }, 3), 3);
+  assertEquals(otpSendsInLastHour({ sends: 5, smsFallbacks: 0 }, 0), 5);
+  assertEquals(otpSendsInLastHour({ sends: 0, smsFallbacks: 0 }, 5), 5);
+  assertEquals(otpSendsInLastHour(null, null), null);
+  const hour = summarizeOtpHour([
+    { kind: "otp", template_name: "temba_code_v1", status: "accepted", wa_message_id: "wamid.1" },
+    { kind: "otp", template_name: "temba_code_v1", status: "failed", error: "send: HTTP 400", sms_fallback_at: null },
+    { kind: "otp", template_name: "temba_code_v1", status: "failed", error: "whatsapp_disabled" },
+    { kind: "ticket", template_name: "temba_billets_v1", status: "accepted", wa_message_id: "wamid.t" },
+  ]);
+  assertEquals(hour, { sends: 2, smsFallbacks: 1 });
+});
+
+Deno.test("WhatsApp is not called when the OTP log row cannot be stored", async () => {
+  const net = http({});
+  const store = memory(null, { sends: 0, smsFallbacks: 0 }, false);
+  const result = await handleSendOtp({ phone: PHONE }, deps({ ...store, fetchFn: net.fetchFn }));
+  assertEquals(result.body.channel, "sms");
+  assertEquals(graphPosts(net.calls).length, 0);
+  assertEquals(smsPosts(net.calls).length, 1);
 });
 
 Deno.test("{ phone } is accepted and an unknown channel is rejected", async () => {

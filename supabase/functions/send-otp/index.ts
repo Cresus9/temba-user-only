@@ -6,15 +6,16 @@
 // Success: { success, message, phone, channel: "whatsapp" | "sms" }.
 //
 // Rate limits kept from the live function: 60 s cooldown, attempts are not reset while a
-// code is still valid, no new code while attempts >= max, at most 5 OTP SMS per phone per
-// rolling hour counted from Twilio's message log (fail open). Crypto-strength 6-digit codes.
+// code is still valid, no new code while attempts >= max, at most 5 OTP sends per phone
+// per rolling hour. The hour counts Twilio OTP SMS and WhatsApp OTP rows together, and a
+// WhatsApp attempt that also fell back to SMS counts once. Crypto-strength 6-digit codes.
 // otp_codes is unchanged. Outbound WhatsApp attempts are logged on whatsapp_messages
 // (kind 'otp') — that needs the migration that allows kind 'otp' and sms_fallback_at.
 // A failed webhook (Meta 131026 and others) sends the SMS from whatsapp-webhook.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { handleSendOtp } from "./handler.ts";
-import { readOtpWhatsAppConfig, readSendGate } from "../_shared/whatsappCloud.ts";
+import { handleSendOtp, summarizeOtpHour } from "./handler.ts";
+import { DEFAULT_OTP_TEMPLATE_NAME, readOtpWhatsAppConfig, readSendGate } from "../_shared/whatsappCloud.ts";
 import { readTwilioConfig } from "../_shared/otpSms.ts";
 import { normalizeE164 } from "../_shared/whatsappPhone.ts";
 
@@ -79,9 +80,30 @@ serve(async (req) => {
         async rewindCooldown(phone, createdAtIso) {
           await supabase.from("otp_codes").update({ created_at: createdAtIso }).eq("phone", phone);
         },
+        async countRecentWhatsAppOtp(phone, sinceIso) {
+          const { data, error } = await supabase
+            .from("whatsapp_messages")
+            .select("kind, template_name, status, error, wa_message_id, sms_fallback_at")
+            .eq("phone", phone)
+            .gte("created_at", sinceIso);
+          if (error) {
+            console.warn("send-otp whatsapp hour count unavailable", error.message);
+            return null;
+          }
+          const template = readOtpWhatsAppConfig()?.templateName || DEFAULT_OTP_TEMPLATE_NAME;
+          return summarizeOtpHour(data ?? [], template);
+        },
         async logWhatsApp(row) {
-          const { error } = await supabase.from("whatsapp_messages").insert(row);
-          if (error) console.error("send-otp whatsapp log failed:", error.message);
+          const { data, error } = await supabase.from("whatsapp_messages").insert(row).select("id").maybeSingle();
+          if (error) {
+            console.error("send-otp whatsapp log failed:", error.message);
+            return { ok: false };
+          }
+          return { ok: true, id: (data as { id?: string } | null)?.id ?? null };
+        },
+        async updateWhatsApp(id, patch) {
+          const { error } = await supabase.from("whatsapp_messages").update(patch).eq("id", id);
+          if (error) console.error("send-otp whatsapp log update failed:", error.message);
         },
       },
       twilio: readTwilioConfig(),
