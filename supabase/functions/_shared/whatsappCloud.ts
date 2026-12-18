@@ -11,7 +11,11 @@
  *   WHATSAPP_API_VERSION      optional, default v23.0
  *   WHATSAPP_SEND_ENABLED     "true" = send to every completed paid order with a phone (unset = off)
  *   WHATSAPP_TEST_ALLOWLIST   numbers that may receive a message while WHATSAPP_SEND_ENABLED is off
- * If the token, phone number ID or template name is missing, the feature is off.
+ * OTP (password reset), separate from the ticket template:
+ *   WHATSAPP_OTP_TEMPLATE_NAME  approved AUTHENTICATION template, default "temba_code_v1"
+ *   WHATSAPP_OTP_TEMPLATE_LANG  default "fr"
+ * If the token, phone number ID or ticket template name is missing, ticket sending is off.
+ * OTP sending is off when the token or phone number ID is missing (the template name has a default).
  */
 
 export type WhatsAppConfig = {
@@ -193,6 +197,85 @@ export async function sendTicketTemplate(
   fetchFn: FetchLike = fetch,
 ): Promise<string> {
   return await postMessage(config, buildTicketTemplateBody(config, input), fetchFn);
+}
+
+/**
+ * Approved French AUTHENTICATION template on WABA 1461912895771075 (checked 18 Dec 2026).
+ * BODY: "Votre code de vérification est *{{1}}*. Pour votre sécurité, ne le partagez pas."
+ * FOOTER: "Expire dans 10 minutes." (static, so the send payload has no footer component)
+ * BUTTON 0 copy code, URL
+ *   https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code_expiration_minutes=10&code=otp{{1}}
+ * Meta's Cloud API send for that copy-code button is sub_type "url", index "0",
+ * and one text parameter equal to the OTP (the "otp" prefix lives in the template URL).
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/copy-code-button-authentication-templates
+ */
+export const DEFAULT_OTP_TEMPLATE_NAME = "temba_code_v1";
+export const DEFAULT_OTP_TEMPLATE_LANG = "fr";
+
+export type OtpWhatsAppConfig = {
+  token: string;
+  phoneNumberId: string;
+  templateName: string;
+  templateLang: string;
+  apiVersion: string;
+};
+
+/** Token + phone number ID required. Template name defaults to temba_code_v1, language to fr. */
+export function readOtpWhatsAppConfig(env: EnvReader = denoEnv): OtpWhatsAppConfig | null {
+  const token = (env("WHATSAPP_TOKEN") || "").trim();
+  const phoneNumberId = (env("WHATSAPP_PHONE_NUMBER_ID") || "").trim();
+  if (!token || !phoneNumberId) return null;
+  return {
+    token,
+    phoneNumberId,
+    templateName: (env("WHATSAPP_OTP_TEMPLATE_NAME") || "").trim() || DEFAULT_OTP_TEMPLATE_NAME,
+    templateLang: (env("WHATSAPP_OTP_TEMPLATE_LANG") || "").trim() || DEFAULT_OTP_TEMPLATE_LANG,
+    apiVersion: (env("WHATSAPP_API_VERSION") || "").trim() || "v23.0",
+  };
+}
+
+export type OtpTemplateInput = {
+  to: string; // digits only
+  code: string;
+};
+
+/** AUTHENTICATION copy-code payload: body {{1}} and URL button {{1}} are both the OTP. */
+export function buildOtpAuthenticationTemplateBody(
+  config: Pick<OtpWhatsAppConfig, "templateName" | "templateLang">,
+  input: OtpTemplateInput,
+) {
+  const code = cleanParam(input.code, 15);
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: input.to,
+    type: "template",
+    template: {
+      name: config.templateName,
+      language: { code: config.templateLang },
+      components: [
+        {
+          type: "body",
+          parameters: [{ type: "text", text: code }],
+        },
+        {
+          type: "button",
+          sub_type: "url",
+          index: "0",
+          parameters: [{ type: "text", text: code }],
+        },
+      ],
+    },
+  };
+}
+
+/** Send temba_code_v1 (or WHATSAPP_OTP_TEMPLATE_NAME). Returns the wamid. */
+export async function sendOtpTemplate(
+  config: OtpWhatsAppConfig,
+  input: OtpTemplateInput,
+  fetchFn: FetchLike = fetch,
+): Promise<string> {
+  return await postMessage(config, buildOtpAuthenticationTemplateBody(config, input), fetchFn);
 }
 
 /** Status order so a late webhook never moves a message backwards. */

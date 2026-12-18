@@ -9,14 +9,21 @@
  *        Updates public.whatsapp_messages by wa_message_id and never moves a status backwards.
  *        Marketing opt-out: an inbound "STOP" / "Arrêt" / "désabonner" message, or a failed status with
  *        Meta code 131050 (user stopped marketing), sets whatsapp_marketing_contacts.opted_out_at.
- *        No automatic reply is ever sent.
+ *        No WhatsApp reply is ever sent.
+ *        OTP fallback: a failed status on an OTP row (kind otp, or template temba_code_v1 —
+ *        including Meta 131026 undeliverable, 131047, 131049) sends that still-valid code by
+ *        Twilio SMS, once. sms_fallback_at makes a duplicate webhook a no-op.
  *
- * Secrets: WHATSAPP_WEBHOOK_VERIFY_TOKEN, WHATSAPP_APP_SECRET (+ the usual SUPABASE_URL and
- * SUPABASE_SERVICE_ROLE_KEY). It only touches whatsapp_messages / whatsapp_marketing_contacts and sends nothing.
+ * Secrets: WHATSAPP_WEBHOOK_VERIFY_TOKEN, WHATSAPP_APP_SECRET, SUPABASE_URL,
+ * SUPABASE_SERVICE_ROLE_KEY. OTP SMS also needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+ * TWILIO_PHONE_NUMBER. WHATSAPP_OTP_TEMPLATE_NAME overrides the default temba_code_v1
+ * when matching rows that were logged before kind was set.
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.3";
-import { nextStatus } from "../_shared/whatsappCloud.ts";
+import { DEFAULT_OTP_TEMPLATE_NAME, nextStatus, readOtpWhatsAppConfig } from "../_shared/whatsappCloud.ts";
+import { deliverOtpSmsFallback } from "../_shared/otpSmsFallback.ts";
+import { readTwilioConfig, sendTwilioSMS } from "../_shared/otpSms.ts";
 import { checkVerifyHandshake, parseStatusUpdates, verifyMetaSignature } from "../_shared/whatsappWebhook.ts";
 import { META_MARKETING_STOPPED, parseInboundOptOuts } from "../_shared/whatsappPromo.ts";
 
@@ -35,6 +42,21 @@ async function optOut(supabase: any, phone: string, reason: string, at: string) 
 }
 
 const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
+
+const OTP_COLUMNS = "id, status, phone, kind, template_name, campaign, sms_fallback_at";
+
+/** Prefer the OTP columns. If the migration is not applied yet, fall back so ticket statuses still move. */
+async function loadTrackedMessage(supabase: any, waMessageId: string) {
+  const first = await supabase.from("whatsapp_messages").select(OTP_COLUMNS).eq("wa_message_id", waMessageId).maybeSingle();
+  if (!first.error) return first.data;
+  console.error("[whatsapp-webhook] extended read failed:", first.error.message);
+  const second = await supabase.from("whatsapp_messages").select("id, status, phone").eq("wa_message_id", waMessageId).maybeSingle();
+  if (second.error) {
+    console.error("[whatsapp-webhook] read failed:", second.error.message);
+    return null;
+  }
+  return second.data;
+}
 
 Deno.serve(async (req) => {
   try {
@@ -62,12 +84,11 @@ Deno.serve(async (req) => {
       auth: { persistSession: false },
     });
     for (const stop of stops) await optOut(supabase, stop.phone, "keyword", stop.at);
+    const otpTemplate = readOtpWhatsAppConfig()?.templateName ?? DEFAULT_OTP_TEMPLATE_NAME;
+    const twilio = readTwilioConfig();
+    let otpSmsFailed = false;
     for (const u of updates) {
-      const { data: row } = await supabase
-        .from("whatsapp_messages")
-        .select("id, status, phone")
-        .eq("wa_message_id", u.waMessageId)
-        .maybeSingle();
+      const row = await loadTrackedMessage(supabase, u.waMessageId);
       if (!row) continue; // not one of ours (or not logged yet)
       if (u.status === "failed" && u.errorCode === META_MARKETING_STOPPED && row.phone) {
         await optOut(supabase, row.phone, "meta_131050", u.at || new Date().toISOString());
@@ -85,7 +106,18 @@ Deno.serve(async (req) => {
       }
       const { error } = await supabase.from("whatsapp_messages").update(patch).eq("id", row.id);
       if (error) console.error("[whatsapp-webhook] update failed:", error.message);
+      if (next === "failed") {
+        const fallback = await deliverOtpSmsFallback(supabase, row, {
+          templateName: otpTemplate,
+          sendSms: (to, body) => {
+            if (!twilio) return Promise.resolve({ ok: false, status: 0, error: "twilio_unconfigured", raw: "" });
+            return sendTwilioSMS({ ...twilio, toNumber: to, body });
+          },
+        });
+        if (fallback === "failed") otpSmsFailed = true;
+      }
     }
+    if (otpSmsFailed) return text("otp sms fallback failed", 500);
     return text("ok");
   } catch (err) {
     console.error("[whatsapp-webhook] error:", err instanceof Error ? err.message : err);

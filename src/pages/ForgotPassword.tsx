@@ -26,6 +26,11 @@ import PageSEO from '../components/SEO/PageSEO';
 
 type ResetStep = 'input' | 'verify-otp' | 'reset-password' | 'success';
 type ResetMethod = 'email' | 'phone';
+type OtpChannel = 'whatsapp' | 'sms';
+
+function channelFromSend(result: { channel?: string } | null | undefined): OtpChannel {
+  return result?.channel === 'sms' ? 'sms' : 'whatsapp';
+}
 
 const monoFamily = 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace';
 const labelClass = 'block text-[11px] font-bold uppercase tracking-[0.18em] text-ink-mute mb-2';
@@ -43,6 +48,7 @@ export default function ForgotPassword() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSendingOTP, setIsSendingOTP] = useState(false);
+  const [otpChannel, setOtpChannel] = useState<OtpChannel>('whatsapp');
   const [error, setError] = useState('');
 
   const navigate = useNavigate();
@@ -80,9 +86,11 @@ export default function ForgotPassword() {
       }
       setIsSendingOTP(true);
       try {
-        await authService.sendOTP(fullPhone);
+        const sent = await authService.sendOTP(fullPhone);
+        const channel = channelFromSend(sent);
+        setOtpChannel(channel);
         setStep('verify-otp');
-        toast.success('Code de vérification envoyé par SMS !');
+        toast.success(channel === 'sms' ? 'Code envoyé par SMS.' : 'Code envoyé sur WhatsApp.');
       } catch (err: any) {
         setError(err.message || "Échec de l'envoi du code");
         toast.error(err.message || "Échec de l'envoi du code");
@@ -155,13 +163,15 @@ export default function ForgotPassword() {
     }
   };
 
-  const handleResendOTP = async () => {
+  const sendPhoneCode = async (channel?: 'auto' | 'sms') => {
     setError('');
     setIsSendingOTP(true);
     try {
       const fullPhone = `${countryCode}${emailOrPhone.replace(/\s/g, '')}`;
-      await authService.sendOTP(fullPhone);
-      toast.success('Code renvoyé !');
+      const sent = await authService.sendOTP(fullPhone, channel);
+      const next = channelFromSend(sent);
+      setOtpChannel(next);
+      toast.success(next === 'sms' ? 'Code envoyé par SMS.' : 'Code envoyé sur WhatsApp.');
     } catch (err: any) {
       setError(err.message || "Échec de l'envoi du code");
       toast.error(err.message || "Échec de l'envoi du code");
@@ -169,6 +179,9 @@ export default function ForgotPassword() {
       setIsSendingOTP(false);
     }
   };
+
+  const handleResendOTP = () => sendPhoneCode('auto');
+  const handleReceiveBySms = () => sendPhoneCode('sms');
 
   const switchMethod = (m: ResetMethod) => {
     setResetMethod(m);
@@ -238,21 +251,38 @@ export default function ForgotPassword() {
         eyebrow="Étape 1/2 — Vérification"
         title="Entrez le code reçu."
         subtitle={
-          <>
-            Code à 6 chiffres envoyé au{' '}
-            <span
-              className="font-bold text-ink tabular-nums"
-              style={{ fontFamily: monoFamily }}
-            >
-              {displayPhone}
-            </span>
-            .
-          </>
+          otpChannel === 'sms' ? (
+            <>
+              Code à 6 chiffres envoyé par SMS au{' '}
+              <span
+                className="font-bold text-ink tabular-nums"
+                style={{ fontFamily: monoFamily }}
+              >
+                {displayPhone}
+              </span>
+              .
+            </>
+          ) : (
+            <>
+              Code à 6 chiffres envoyé sur WhatsApp au{' '}
+              <span
+                className="font-bold text-ink tabular-nums"
+                style={{ fontFamily: monoFamily }}
+              >
+                {displayPhone}
+              </span>
+              . Si ce numéro n'a pas WhatsApp, il part automatiquement par SMS.
+            </>
+          )
         }
         illustration="living-room"
-        posterEyebrow="Vérification SMS"
+        posterEyebrow={otpChannel === 'sms' ? 'Vérification SMS' : 'Vérification WhatsApp'}
         posterHeadline="Un petit code, c'est tout."
-        posterSub="6 chiffres pour confirmer que c'est bien vous. Le code est valable 10 minutes."
+        posterSub={
+          otpChannel === 'sms'
+            ? "6 chiffres par SMS pour confirmer que c'est bien vous. Le code est valable 10 minutes."
+            : "6 chiffres sur WhatsApp pour confirmer que c'est bien vous. Sans WhatsApp, le SMS prend le relais. Valable 10 minutes."
+        }
         posterTagline="Sécurité d'abord"
       >
         <button
@@ -314,7 +344,7 @@ export default function ForgotPassword() {
             )}
           </button>
 
-          <div className="mt-5 pt-5 border-t border-line text-center">
+          <div className="mt-5 pt-5 border-t border-line text-center space-y-3">
             <button
               type="button"
               onClick={handleResendOTP}
@@ -322,6 +352,15 @@ export default function ForgotPassword() {
               className="text-[13px] font-semibold text-brand hover:text-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSendingOTP ? 'Envoi en cours...' : 'Renvoyer le code'}
+            </button>
+            <button
+              type="button"
+              onClick={handleReceiveBySms}
+              disabled={isSendingOTP}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl2 text-[13px] font-semibold text-ink border border-line bg-paper hover:bg-cream/60 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <Phone className="h-4 w-4" />
+              Recevoir le code par SMS
             </button>
           </div>
         </div>

@@ -103,9 +103,11 @@ class AuthService {
   }
 
   /**
-   * Send OTP code to phone number via SMS
+   * Send an OTP. WhatsApp (template temba_code_v1) is primary.
+   * Pass channel "sms" to force Twilio. Omit channel for the default "auto".
+   * The function returns channel "whatsapp" | "sms".
    */
-  async sendOTP(phone: string) {
+  async sendOTP(phone: string, channel?: 'auto' | 'sms') {
     try {
       if (!isValidPhone(phone)) {
         throw new Error('Format de numéro de téléphone invalide. Utilisez le format international: +[code pays][numéro]');
@@ -122,7 +124,10 @@ class AuthService {
           'Authorization': `Bearer ${supabaseAnonKey}`,
           'apikey': supabaseAnonKey
         },
-        body: JSON.stringify({ phone: normalizedPhone })
+        body: JSON.stringify({
+          phone: normalizedPhone,
+          ...(channel ? { channel } : {}),
+        })
       });
 
       if (!response.ok) {
