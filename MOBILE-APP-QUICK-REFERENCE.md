@@ -107,8 +107,8 @@ Body: {
 }
 ```
 
-### Existing (No Changes)
-- `POST /functions/v1/send-otp`
+### Existing (request `{ phone }` still works)
+- `POST /functions/v1/send-otp` — optional `channel`: `"auto"` (default, WhatsApp template `temba_code_v1` then SMS) or `"sms"`. Success adds `channel`: `"whatsapp"` | `"sms"`.
 - `POST /functions/v1/verify-otp`
 - `POST /functions/v1/signup`
 - Standard login endpoint

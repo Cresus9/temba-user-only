@@ -1,13 +1,18 @@
 // deno test supabase/functions/_shared/whatsappCloud_test.ts
 import { assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert@1";
 import {
+  buildOtpAuthenticationTemplateBody,
   buildTicketTemplateBody,
   cleanParam,
+  DEFAULT_OTP_TEMPLATE_LANG,
+  DEFAULT_OTP_TEMPLATE_NAME,
   describeGraphError,
   nextStatus,
+  readOtpWhatsAppConfig,
   readWhatsAppConfig,
   gateAllows,
   readSendGate,
+  sendOtpTemplate,
   sendTicketTemplate,
 } from "./whatsappCloud.ts";
 import { normalizeE164 } from "./whatsappPhone.ts";
@@ -102,7 +107,72 @@ Deno.test("status never moves backwards", () => {
   assertEquals(nextStatus("delivered", "sent"), null);
   assertEquals(nextStatus("read", "delivered"), null);
   assertEquals(nextStatus("read", "failed"), null);
+  assertEquals(nextStatus("delivered", "failed"), null);
   assertEquals(nextStatus("accepted", "failed"), "failed");
+  assertEquals(nextStatus("failed", "failed"), "failed");
   assertEquals(nextStatus("failed", "delivered"), "delivered");
   assertEquals(nextStatus("accepted", "deleted"), null);
+});
+
+Deno.test("OTP config defaults to the approved temba_code_v1 template in French", () => {
+  assertEquals(DEFAULT_OTP_TEMPLATE_NAME, "temba_code_v1");
+  assertEquals(DEFAULT_OTP_TEMPLATE_LANG, "fr");
+  assertEquals(readOtpWhatsAppConfig(env({})), null);
+  assertEquals(readOtpWhatsAppConfig(env({ WHATSAPP_TOKEN: "t" })), null);
+  const c = readOtpWhatsAppConfig(env({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_NUMBER_ID: "1510996955431388" }));
+  assertEquals(c?.templateName, "temba_code_v1");
+  assertEquals(c?.templateLang, "fr");
+  assertEquals(c?.apiVersion, "v23.0");
+  const named = readOtpWhatsAppConfig(env({
+    WHATSAPP_TOKEN: "t",
+    WHATSAPP_PHONE_NUMBER_ID: "1",
+    WHATSAPP_OTP_TEMPLATE_NAME: "custom_otp_template",
+    WHATSAPP_OTP_TEMPLATE_LANG: "en",
+  }));
+  assertEquals(named?.templateName, "custom_otp_template");
+  assertEquals(named?.templateLang, "en");
+});
+
+Deno.test("OTP template payload matches temba_code_v1: body {{1}} and copy-code URL button {{1}}", () => {
+  const body: any = buildOtpAuthenticationTemplateBody(
+    { templateName: "temba_code_v1", templateLang: "fr" },
+    { to: "22670123456", code: "482913" },
+  );
+  assertEquals(body.messaging_product, "whatsapp");
+  assertEquals(body.to, "22670123456");
+  assertEquals(body.type, "template");
+  assertEquals(body.template.name, "temba_code_v1");
+  assertEquals(body.template.language.code, "fr");
+  assertEquals(body.template.components.length, 2);
+  const [main, button] = body.template.components;
+  assertEquals(main, { type: "body", parameters: [{ type: "text", text: "482913" }] });
+  assertEquals(button, {
+    type: "button",
+    sub_type: "url",
+    index: "0",
+    parameters: [{ type: "text", text: "482913" }],
+  });
+  assertEquals(body.template.components.some((c: any) => c.type === "footer" || c.type === "header"), false);
+});
+
+Deno.test("sendOtpTemplate posts temba_code_v1 with the bearer token only in the header", async () => {
+  const calls: { url: string; init: any }[] = [];
+  const fetchFn = (url: string, init?: any) => {
+    calls.push({ url, init });
+    return Promise.resolve(new Response(JSON.stringify({ messages: [{ id: "wamid.OTP" }] }), { status: 200 }));
+  };
+  const otpConfig = {
+    token: "SECRET-TOKEN",
+    phoneNumberId: "1510996955431388",
+    templateName: DEFAULT_OTP_TEMPLATE_NAME,
+    templateLang: "fr",
+    apiVersion: "v23.0",
+  };
+  const wamid = await sendOtpTemplate(otpConfig, { to: "22670123456", code: "482913" }, fetchFn);
+  assertEquals(wamid, "wamid.OTP");
+  assertEquals(calls[0].url, "https://graph.facebook.com/v23.0/1510996955431388/messages");
+  assertEquals(calls[0].init.headers.Authorization, "Bearer SECRET-TOKEN");
+  const sent = JSON.parse(calls[0].init.body);
+  assertEquals(sent.template.name, "temba_code_v1");
+  assertEquals(String(calls[0].init.body).includes("SECRET-TOKEN"), false);
 });

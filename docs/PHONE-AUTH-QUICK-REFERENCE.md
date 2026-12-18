@@ -6,7 +6,7 @@
 
 | Endpoint | Method | Purpose | Request Body |
 |----------|--------|---------|--------------|
-| `/functions/v1/send-otp` | POST | Send OTP code | `{ "phone": "+22675581026" }` |
+| `/functions/v1/send-otp` | POST | Send OTP code | `{ "phone": "+22675581026" }` optional `"channel": "auto"` (default) or `"sms"` |
 | `/functions/v1/verify-otp` | POST | Verify OTP code | `{ "phone": "+22675581026", "code": "123456" }` |
 | `/functions/v1/signup` | POST | Create account | `{ "email": "22675581026@temba.temp", "password": "...", "name": "...", "phone": "+22675581026" }` |
 | `/auth/v1/token` | POST | Login | `{ "email": "22675581026@temba.temp", "password": "..." }` |
@@ -39,7 +39,9 @@
 1. Send OTP
    POST /functions/v1/send-otp
    Body: { "phone": "+22675581026" }
-   → User receives SMS with 6-digit code
+   → WhatsApp first (approved template temba_code_v1, language fr), Twilio SMS if WhatsApp
+     cannot deliver. Response includes channel: "whatsapp" | "sms".
+   → Force SMS: { "phone": "+22675581026", "channel": "sms" }
 
 2. Verify OTP
    POST /functions/v1/verify-otp
@@ -88,6 +90,10 @@ const response = await fetch(`${SUPABASE_URL}/functions/v1/send-otp`, {
   },
   body: JSON.stringify({ phone: normalizePhone(phone) })
 });
+
+const result = await response.json();
+// result.channel is "whatsapp" (template temba_code_v1) or "sms"
+// Force Twilio: body { phone, channel: "sms" }
 ```
 
 #### Verify OTP
