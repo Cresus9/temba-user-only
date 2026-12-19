@@ -77,6 +77,121 @@ function OrganizerAvatar({ name, logoUrl }: { name: string; logoUrl?: string | n
   );
 }
 
+function hasLoadedTicketTypes(event: Event | null | undefined): boolean {
+  return Array.isArray(event?.ticket_types);
+}
+
+/** Prefer a previously fetched detail row (id or slug) that already includes ticket_types. */
+function peekCachedEventDetail(lookup: string, listEvent?: Event): Event | null {
+  const keys = new Set<string>([`event:${lookup}`]);
+  if (listEvent?.id) keys.add(`event:${listEvent.id}`);
+  const slug = listEvent?.slug?.trim();
+  if (slug) keys.add(`event:${slug}`);
+  for (const key of keys) {
+    const hit = queryCache.peek<Event>(key);
+    if (hit && hasLoadedTicketTypes(hit)) return hit;
+  }
+  return null;
+}
+
+function cacheEventDetail(event: Event) {
+  queryCache.set(`event:${event.id}`, event, TTL.EVENT_DETAIL);
+  const slug = event.slug?.trim();
+  if (slug) queryCache.set(`event:${slug}`, event, TTL.EVENT_DETAIL);
+}
+
+async function fetchOrganizerProfile(organizerId: string) {
+  const { data: orgProfile } = await supabase
+    .from('organizer_profiles')
+    .select('business_name, logo_url, slug, verification_status')
+    .eq('organizer_id', organizerId)
+    .maybeSingle();
+
+  if (orgProfile) {
+    return {
+      ...orgProfile,
+      verified: orgProfile.verification_status === 'VERIFIED',
+    };
+  }
+
+  // Organizer hasn't set up a business profile yet — use profiles table
+  const { data: baseProfile } = await supabase
+    .from('public_profiles')
+    .select('name, avatar_url')
+    .eq('user_id', organizerId)
+    .maybeSingle();
+  if (!baseProfile) return null;
+  return {
+    business_name: baseProfile.name,
+    logo_url: baseProfile.avatar_url ?? null,
+    slug: null,
+    verified: false,
+    // Account name (public_profiles), not a business profile. It is
+    // still the real organizer, so the Event JSON-LD uses it too.
+    fromBaseProfile: true,
+  };
+}
+
+async function fetchConfirmedArtists(eventId: string) {
+  // Confirmed lineup only (also enforced by the public read policy).
+  const lineupSelect = 'role, display_order, artists(id, name, slug, photo_url, genre, verified)';
+  let { data: eaData, error: eaError } = await supabase
+    .from('event_artists')
+    .select(lineupSelect)
+    .eq('event_id', eventId)
+    .eq('status', 'confirmed')
+    .order('display_order');
+  if (eaError) {
+    // Before the lineup migration there is no status column.
+    ({ data: eaData } = await supabase
+      .from('event_artists')
+      .select(lineupSelect)
+      .eq('event_id', eventId)
+      .order('display_order'));
+  }
+  return eaData ?? [];
+}
+
+async function fetchVenueSummary(venueId: string) {
+  const { data: venueData } = await supabase
+    .from('venues')
+    .select('id, name, slug, city, verified')
+    .eq('id', venueId)
+    .maybeSingle();
+  if (!venueData) return null;
+  const { data: svcData } = await supabase
+    .rpc('get_venue_services', { p_venue_id: venueId, p_include_inactive: false });
+  return {
+    ...venueData,
+    serviceCount: (svcData ?? []).length,
+  };
+}
+
+async function fetchEventDates(eventId: string): Promise<EventDate[]> {
+  const datesResult = await supabase
+    .from('event_dates')
+    .select('id, date, start_time, end_time, status, capacity, tickets_sold')
+    .eq('event_id', eventId)
+    .ilike('status', 'active')
+    .order('date', { ascending: true });
+
+  let datesData = datesResult.data;
+  const datesError = datesResult.error;
+
+  if (datesError || !datesData || datesData.length === 0) {
+    const { data: allDates } = await supabase
+      .from('event_dates')
+      .select('id, date, start_time, end_time, status, capacity, tickets_sold')
+      .eq('event_id', eventId)
+      .order('date', { ascending: true });
+
+    datesData =
+      allDates?.filter(d => d.status && d.status.toLowerCase() === 'active') || [];
+  }
+
+  return datesData ?? [];
+}
+
 export default function EventDetails() {
   const { id, eventId } = useParams<{ id?: string; eventId?: string }>();
   const eventIdOrSlug = eventId || id;
@@ -122,187 +237,143 @@ export default function EventDetails() {
   }, [event?.id, event?.currency, event?.ticket_types]);
 
   useEffect(() => {
+    let cancelled = false;
+
     const fetchEvent = async () => {
       try {
         const lookup = eventIdOrSlug?.trim() ?? '';
         // An empty slug becomes `events?slug=eq.` and the request fails.
         if (!lookup) return;
 
-        // 1. Serve from EventContext in-memory cache first (instant, no network)
-        const cached = getEvent(eventIdOrSlug);
-        if (cached) {
-          setEvent(cached);
+        setEventDates([]);
+        setVenue(null);
+
+        // 1. Prefer a cached detail row that already has ticket_types.
+        //    The home list copy from get-events often has no ticket_types field.
+        const listEvent = getEvent(lookup);
+        const cachedDetail = peekCachedEventDetail(lookup, listEvent);
+        if (cachedDetail) {
+          setEvent(cachedDetail);
           setLoading(false);
-          queryCache.invalidate(`event:${cached.id}`);
+        } else if (listEvent) {
+          setEvent(listEvent);
+          setLoading(false);
         } else {
           setLoading(true);
         }
 
-        // 2. Check per-event TTL cache before hitting Supabase
-        const cacheKey = `event:${eventIdOrSlug}`;
-        const fresh = queryCache.peek<Event>(cacheKey);
-        if (fresh && cached && (fresh as any).organizer_profiles) {
-          // Cache is fresh AND already has organizer data — skip network
+        const displayed = cachedDetail ?? listEvent ?? null;
+        const displayedHasTickets = hasLoadedTicketTypes(displayed);
+
+        // Skip the detail fetch only when the cached detail is complete AND
+        // the event we are about to show already has ticket_types.
+        if (
+          cachedDetail
+          && displayedHasTickets
+          && (cachedDetail as any).organizer_profiles
+        ) {
+          const venueId: string | null = (cachedDetail as any).venue_id ?? null;
+          const [datesResult, venueResult] = await Promise.allSettled([
+            fetchEventDates(cachedDetail.id),
+            venueId ? fetchVenueSummary(venueId) : Promise.resolve(null),
+          ]);
+          if (cancelled) return;
+          if (datesResult.status === 'fulfilled' && datesResult.value.length > 0) {
+            setEventDates(datesResult.value);
+          }
+          if (venueResult.status === 'fulfilled' && venueResult.value) {
+            setVenue(venueResult.value);
+          }
           return;
         }
 
-        // Always fetch fresh from Supabase so we get a new object reference
-        // (reusing a cached reference prevents React from re-rendering)
-        let eventData: any = null;
+        // Always fetch when ticket_types are missing, even if a slug cache hit exists.
+        let query = supabase
+          .from('events')
+          .select(`
+            *,
+            ticket_types (
+              id,
+              name,
+              description,
+              price,
+              quantity,
+              available,
+              max_per_order,
+              sales_enabled
+            )
+          `);
+        query = isEventUuid(lookup)
+          ? query.eq('id', lookup)
+          : query.eq('slug', lookup);
 
-        if (!eventData) {
-          let query = supabase
-            .from('events')
-            .select(`
-              *,
-              ticket_types (
-                id,
-                name,
-                description,
-                price,
-                quantity,
-                available,
-                max_per_order,
-                sales_enabled
-              )
-            `);
-          query = isEventUuid(lookup)
-            ? query.eq('id', lookup)
-            : query.eq('slug', lookup);
+        const { data, error } = await query.maybeSingle();
 
-          const { data, error } = await query.maybeSingle();
-
-          if (error) throw error;
-          // Unknown or unpublished: show the real 404 page (noindex) on this URL
-          // instead of bouncing to /events, which Google reads as a soft 404.
-          if (!data || (data.status !== 'PUBLISHED' && !user)) {
-            setEvent(null);
-            setMissing(true);
-            setLoading(false);
-            return;
-          }
-          setMissing(false);
-
-          eventData = data;
+        if (error) throw error;
+        if (cancelled) return;
+        // Unknown or unpublished: show the real 404 page (noindex) on this URL
+        // instead of bouncing to /events, which Google reads as a soft 404.
+        if (!data || (data.status !== 'PUBLISHED' && !user)) {
+          setEvent(null);
+          setMissing(true);
+          setLoading(false);
+          return;
         }
+        setMissing(false);
 
-        const data = eventData as any;
-
-        // Fetch organizer — try organizer_profiles first, fallback to profiles
-        const organizerId: string | null = (data as any).organizer_id ?? null;
-        if (organizerId) {
-          const { data: orgProfile } = await supabase
-            .from('organizer_profiles')
-            .select('business_name, logo_url, slug, verification_status')
-            .eq('organizer_id', organizerId)
-            .maybeSingle();
-
-          if (orgProfile) {
-            (data as any).organizer_profiles = {
-              ...orgProfile,
-              verified: orgProfile.verification_status === 'VERIFIED',
-            };
-          } else {
-            // Organizer hasn't set up a business profile yet — use profiles table
-            const { data: baseProfile } = await supabase
-              .from('public_profiles')
-              .select('name, avatar_url')
-              .eq('user_id', organizerId)
-              .maybeSingle();
-            if (baseProfile) {
-              (data as any).organizer_profiles = {
-                business_name: baseProfile.name,
-                logo_url: baseProfile.avatar_url ?? null,
-                slug: null,
-                verified: false,
-                // Account name (public_profiles), not a business profile. It is
-                // still the real organizer, so the Event JSON-LD uses it too.
-                fromBaseProfile: true,
-              };
-            }
-          }
+        // Show ticket tiers as soon as this query returns — do not wait for
+        // organizer, artists, venue, or dates.
+        const ticketReady = { ...(data as Event) };
+        if (!Array.isArray(ticketReady.ticket_types)) {
+          ticketReady.ticket_types = [];
         }
-
-        // Fetch artists separately
-        // Confirmed lineup only (also enforced by the public read policy).
-        const lineupSelect = 'role, display_order, artists(id, name, slug, photo_url, genre, verified)';
-        let { data: eaData, error: eaError } = await supabase
-          .from('event_artists')
-          .select(lineupSelect)
-          .eq('event_id', data.id)
-          .eq('status', 'confirmed')
-          .order('display_order');
-        if (eaError) {
-          // Before the lineup migration there is no status column.
-          ({ data: eaData } = await supabase
-            .from('event_artists')
-            .select(lineupSelect)
-            .eq('event_id', data.id)
-            .order('display_order'));
-        }
-        if (eaData) (data as any).event_artists = eaData;
-
-        // Fetch venue if the event has one
-        const venueId: string | null = (data as any).venue_id ?? null;
-        if (venueId) {
-          const { data: venueData } = await supabase
-            .from('venues')
-            .select('id, name, slug, city, verified')
-            .eq('id', venueId)
-            .maybeSingle();
-          if (venueData) {
-            // Count active services for this venue
-            const { data: svcData } = await supabase
-              .rpc('get_venue_services', { p_venue_id: venueId, p_include_inactive: false });
-            setVenue({
-              ...venueData,
-              serviceCount: (svcData ?? []).length,
-            });
-          }
-        }
-
-        // Spread into a new object so React always detects the change
-        const enrichedEvent = { ...data };
-        queryCache.set(`event:${data.id}`, enrichedEvent, TTL.EVENT_DETAIL);
-        if (data.slug) queryCache.set(`event:${data.slug}`, enrichedEvent, TTL.EVENT_DETAIL);
-        setEvent(enrichedEvent);
+        cacheEventDetail(ticketReady);
+        setEvent(ticketReady);
         setLoading(false);
 
-        const datesResult = await supabase
-          .from('event_dates')
-          .select('id, date, start_time, end_time, status, capacity, tickets_sold')
-          .eq('event_id', data.id)
-          .ilike('status', 'active')
-          .order('date', { ascending: true });
+        const organizerId: string | null = (data as any).organizer_id ?? null;
+        const venueId: string | null = (data as any).venue_id ?? null;
 
-        let datesData = datesResult.data;
-        const datesError = datesResult.error;
+        const venuePromise = venueId ? fetchVenueSummary(venueId) : Promise.resolve(null);
 
-        if (datesError || !datesData || datesData.length === 0) {
-          const { data: allDates } = await supabase
-            .from('event_dates')
-            .select('id, date, start_time, end_time, status, capacity, tickets_sold')
-            .eq('event_id', data.id)
-            .order('date', { ascending: true });
+        const [organizerResult, artistsResult, venueResult, datesResult] = await Promise.allSettled([
+          organizerId ? fetchOrganizerProfile(organizerId) : Promise.resolve(null),
+          fetchConfirmedArtists(data.id),
+          venuePromise,
+          fetchEventDates(data.id),
+        ]);
 
-          datesData =
-            allDates?.filter(d => d.status && d.status.toLowerCase() === 'active') || [];
+        if (cancelled) return;
+
+        const enrichedEvent = { ...ticketReady } as any;
+        if (organizerResult.status === 'fulfilled' && organizerResult.value) {
+          enrichedEvent.organizer_profiles = organizerResult.value;
         }
+        if (artistsResult.status === 'fulfilled') {
+          enrichedEvent.event_artists = artistsResult.value;
+        }
+        cacheEventDetail(enrichedEvent);
+        setEvent(enrichedEvent);
 
-        if (datesData && datesData.length > 0) {
-          setEventDates(datesData);
+        if (venueResult.status === 'fulfilled' && venueResult.value) {
+          setVenue(venueResult.value);
+        }
+        if (datesResult.status === 'fulfilled' && datesResult.value.length > 0) {
+          setEventDates(datesResult.value);
         }
 
       } catch (err) {
+        if (cancelled) return;
         console.error("Erreur lors du chargement de l'événement:", err);
         toast.error("Échec du chargement des détails de l'événement");
         navigate('/events');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchEvent();
+    return () => { cancelled = true; };
   }, [eventIdOrSlug, user, navigate]);
 
   useEffect(() => {
@@ -439,7 +510,8 @@ export default function EventDetails() {
   const span = spanFor(event, eventDates.length ? { dates: eventDates.map((row) => row.date), min: '', max: '' } : null);
   const badges = eventBadges(event, span);
   const kind = kinds.get(event.id);
-  const cinemaFrom = cinema ? lowestPrice(cinema.seances, (event.ticket_types ?? []).map((t) => t.id)) : null;
+  const ticketsPending = event.ticket_types === undefined;
+  const cinemaFrom = cinema && !ticketsPending ? lowestPrice(cinema.seances, (event.ticket_types ?? []).map((t) => t.id)) : null;
   const cinemaPriceLine = cinema && cinemaFrom != null && mode !== 'none'
     ? `Dès ${fcfa(cinemaFrom)}${mode === 'soon' ? ' · vente pas encore ouverte' : ''}`
     : '';
@@ -578,7 +650,11 @@ export default function EventDetails() {
                 </p>
               )}
               <p className="mt-2 flex items-center gap-2 text-[16px] !text-white"><MapPin size={18} /> {place.label}</p>
-              <p className="mt-4 text-[18px] font-semibold !text-white">{cinemaPriceLine || heroPriceLine(event, mode)}</p>
+              <p className="mt-4 text-[18px] font-semibold !text-white">
+                {ticketsPending
+                  ? <span className="inline-block h-5 w-36 animate-pulse rounded bg-white/20" aria-hidden />
+                  : (cinemaPriceLine || heroPriceLine(event, mode))}
+              </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><WhatsappLogo size={16} /> Partager</button>
                 {!event.is_permanent && (
@@ -716,7 +792,7 @@ export default function EventDetails() {
         </div>
 
         <aside className="order-1 min-w-0 min-[1280px]:sticky min-[1280px]:top-24 min-[1280px]:order-2 min-[1280px]:-mt-64">
-          {cinema ? (
+          {cinema && !ticketsPending ? (
             <CinemaTicketPanel event={event} seances={cinema.seances} venueLabel={[place.venue, place.city].filter(Boolean).join(', ')} />
           ) : (
             <EventTicketPanel event={event} dates={eventDates} />

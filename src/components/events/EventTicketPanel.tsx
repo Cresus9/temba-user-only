@@ -27,6 +27,11 @@ export interface PanelDate {
 
 type Mode = 'open' | 'date' | 'soon' | 'none' | 'sold' | 'ended';
 
+/** List payloads from get-events omit ticket_types; undefined means still loading. */
+export function ticketTypesPending(event: Pick<Event, 'ticket_types'>): boolean {
+  return event.ticket_types === undefined;
+}
+
 function paid(ticket: TicketType) {
   return Number(ticket.price) > 0;
 }
@@ -268,6 +273,31 @@ export default function EventTicketPanel({
       : '';
 
   const cartLine = `${count} billet${count > 1 ? 's' : ''} × ${nDates} dates = ${orderCount} billets`;
+  const ticketsLoading = ticketTypesPending(event);
+
+  if (ticketsLoading) {
+    return (
+      <>
+        <div className="rounded-[20px] border border-line bg-white p-5 max-md:p-4 text-ink shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]">
+          <div className="h-6 w-28 animate-pulse rounded bg-surf" />
+          <div className="mt-4 space-y-3">
+            <div className="h-16 animate-pulse rounded-xl bg-surf" />
+            <div className="h-16 animate-pulse rounded-xl bg-surf" />
+          </div>
+          <div className="mt-4 h-12 animate-pulse rounded-[10px] bg-surf" />
+        </div>
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:hidden">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12.5px] text-ink-3">Chargement des billets…</p>
+              <div className="mt-1 h-4 w-24 animate-pulse rounded-full bg-surf" />
+            </div>
+            <div className="h-11 w-28 animate-pulse rounded-[10px] bg-surf" />
+          </div>
+        </div>
+      </>
+    );
+  }
 
   const PanelCard = () => (
     <div className="rounded-[20px] border border-line bg-white p-5 max-md:p-4 text-ink shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]">
@@ -513,6 +543,7 @@ export default function EventTicketPanel({
 }
 
 export function heroPriceLine(event: Event, mode: Mode) {
+  if (ticketTypesPending(event)) return '';
   const types = event.ticket_types ?? [];
   const prices = types.map((ticket) => Number(ticket.price)).filter((price) => price > 0);
   if (!prices.length || mode === 'none') return 'Prix bientôt disponible';
