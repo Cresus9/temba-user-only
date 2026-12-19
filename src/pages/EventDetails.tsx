@@ -21,6 +21,8 @@ import { queryCache, TTL } from '../utils/queryCache';
 import toast from 'react-hot-toast';
 import { Event } from '../types/event';
 import { canonicalEventTarget, eventPublicPath, eventPublicUrl, isEventUuid } from '../utils/eventPath';
+import { buildEventShareUrl } from '../utils/eventShareUrl';
+import { useOwnReferralCode } from '../hooks/useOwnReferralCode';
 import { trackViewContent } from '../lib/metaPixel';
 import { ARTIST_ROLE_FR } from '../utils/artistSeo';
 import PageSEO from '../components/SEO/PageSEO';
@@ -325,6 +327,12 @@ export default function EventDetails() {
     () => (event?.id ? eventPublicUrl(event) : undefined),
     [event]
   );
+  const ownReferralCode = useOwnReferralCode();
+  // Canonical URL plus the sharer's own code. Never the address bar, which may carry someone else's ?r=.
+  const shareUrl = useMemo(
+    () => (event?.id ? buildEventShareUrl(event, ownReferralCode) : undefined),
+    [event, ownReferralCode]
+  );
 
   const ogImage = useMemo(() => {
     if (!event?.image_url) return undefined;
@@ -391,13 +399,13 @@ export default function EventDetails() {
 
   const shareWhatsApp = () => {
     if (!event) return;
-    const url = eventUrl ?? window.location.href;
+    const url = shareUrl ?? eventUrl ?? window.location.origin;
     window.open(`https://wa.me/?text=${encodeURIComponent(`${event.title} ${url}`)}`, '_blank', 'noopener,noreferrer');
   };
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(eventUrl ?? window.location.href);
+      await navigator.clipboard.writeText(shareUrl ?? eventUrl ?? window.location.origin);
       toast.success('Lien copié');
     } catch {
       toast.error('Le lien n’a pas pu être copié');
@@ -719,7 +727,7 @@ export default function EventDetails() {
           {cinema ? (
             <CinemaTicketPanel event={event} seances={cinema.seances} venueLabel={[place.venue, place.city].filter(Boolean).join(', ')} />
           ) : (
-            <EventTicketPanel event={event} dates={eventDates} />
+            <EventTicketPanel event={event} dates={eventDates} shareUrl={shareUrl} />
           )}
           {metaInApp && <div className="mt-4 overflow-hidden rounded-[14px] border border-line"><OpenInAppBanner /></div>}
         </aside>
