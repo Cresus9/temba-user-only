@@ -14,6 +14,7 @@ import {
 } from '../services/guestTicketService';
 import { generateTicketPNG, ticketQrPayload } from '../utils/ticketService';
 import { trackPurchase } from '../lib/metaPixel';
+import { trackOrderCompleted } from '../lib/pageAnalytics';
 
 export default function GuestTickets() {
   const { token } = useParams<{ token: string }>();
@@ -55,6 +56,16 @@ export default function GuestTickets() {
     trackPurchase({
       orderId: orderMeta.orderId,
       numItems: tickets.length,
+    });
+  }, [orderMeta.orderId, tickets.length]);
+
+  // PostHog funnel step: order completed (once per order, remembered locally).
+  useEffect(() => {
+    if (!orderMeta.orderId || tickets.length === 0) return;
+    trackOrderCompleted({
+      orderId: orderMeta.orderId,
+      numItems: tickets.length,
+      source: 'guest_tickets',
     });
   }, [orderMeta.orderId, tickets.length]);
 

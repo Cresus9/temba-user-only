@@ -3,8 +3,10 @@
 // Does nothing unless VITE_POSTHOG_KEY is set at build time: no SDK download,
 // no network. When it is set, only exceptions are sent (uncaught errors,
 // unhandled promise rejections and errors caught by ErrorBoundary), plus the few
-// named checkout funnel events sent through captureEvent (see checkoutAnalytics.ts).
-// Pageviews, click autocapture, session replay, surveys and heatmaps stay off.
+// named checkout funnel events sent through captureEvent (see checkoutAnalytics.ts),
+// plus $pageview on every React Router navigation (see pageAnalytics.ts) and
+// $pageleave when the visitor leaves the tab.
+// Click autocapture, session replay, surveys and heatmaps stay off.
 //
 // VITE_POSTHOG_HOST must match the region of the PostHog project
 // (US: https://us.i.posthog.com, the Temba project; EU: https://eu.i.posthog.com).
@@ -52,8 +54,12 @@ export function initMonitoring(): void {
           capture_console_errors: false,
         },
         autocapture: false,
+        // SPA pageviews are sent by hand on route change (capturePageview in
+        // pageAnalytics.ts). Automatic capture stays off so the first page load
+        // and history changes are never counted twice, and the canonical
+        // /events/:id -> /e/:slug replace can be skipped.
         capture_pageview: false,
-        capture_pageleave: false,
+        capture_pageleave: true,
         capture_heatmaps: false,
         capture_dead_clicks: false,
         rageclick: false,
@@ -91,4 +97,13 @@ export function captureException(error: unknown, properties?: Record<string, unk
 /** A named product event. Safe no-op when PostHog is not configured. */
 export function captureEvent(name: string, properties?: Record<string, unknown>): void {
   withClient((posthog) => posthog.capture(name, properties));
+}
+
+/**
+ * A $pageview for the current URL. PostHog adds $current_url, $pathname,
+ * $referrer / $referring_domain and the utm_* campaign parameters itself, and
+ * updates the session entry URL / referrer used by web analytics.
+ */
+export function capturePageview(properties?: Record<string, unknown>): void {
+  withClient((posthog) => posthog.capture('$pageview', properties));
 }
