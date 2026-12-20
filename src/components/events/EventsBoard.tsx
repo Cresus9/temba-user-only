@@ -42,7 +42,7 @@ function calendarHref(event: Event) {
 
 function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, ScheduleSpan> }) {
   const [index, setIndex] = useState(0);
-  const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event)));
+  const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event), calendarDayInZone()));
   const event = featured[index];
   if (!event) return null;
   const span = spans.get(event.id) ?? spanFor(event);
@@ -120,7 +120,8 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
     if (preset.category) next.set('category', preset.category);
     return next;
   }, [urlParams, preset?.location, preset?.date, preset?.category]);
-  const { spans, kinds, concertIds } = useEventSchedule(events);
+  const { spans, kinds, concertIds, running } = useEventSchedule(events);
+  const catalog = useMemo(() => dedupeEvents([...events, ...running]), [events, running]);
   const today = calendarDayInZone();
   const [view, setView] = useState<'list' | 'grid'>('list');
   const [sheet, setSheet] = useState(false);
@@ -160,14 +161,14 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
   };
 
   const visible = useMemo(() => {
-    return dedupeEvents(events).filter((event) => matches(event, { ...filters, kind, band, when }));
-  }, [events, spans, filters, query, kinds, concertIds, today, kind, band, when]);
+    return catalog.filter((event) => matches(event, { ...filters, kind, band, when }));
+  }, [catalog, spans, filters, query, kinds, concertIds, today, kind, band, when]);
 
   const groups = groupAgenda(visible, spans, today);
   const activeDays = new Set(visible.flatMap((event) => (spans.get(event.id) ?? spanFor(event)).dates));
   const counts = HOME_CITIES.filter((city) => city !== 'Toutes les villes').map((city) => ({
     city,
-    n: dedupeEvents(events).filter((event) => !isPastSpan(spans.get(event.id) ?? spanFor(event), today) && (cityName(cityKey(event)) === city || event.city === city)).length,
+    n: catalog.filter((event) => !isPastSpan(spans.get(event.id) ?? spanFor(event), today) && (cityName(cityKey(event)) === city || event.city === city)).length,
   }));
   const month = today.slice(0, 7);
 
@@ -176,7 +177,7 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
       {hideHero ? null : loading ? (
         <div className="flex gap-5 px-5 py-10 md:px-16">{Array.from({ length: 4 }).map((_, i) => <CardSkeleton key={i} />)}</div>
       ) : (
-        <FeaturedHero events={events} spans={spans} />
+        <FeaturedHero events={catalog} spans={spans} />
       )}
       <QuickFilters value={filters} onChange={setFilters} />
       <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-5 py-4 md:px-16 xl:px-20">
@@ -201,7 +202,6 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
                 <div key={day.date || day.label}>
                   {day.label ? <p className="pb-2 pt-4 font-display text-[18px] font-bold">{day.label}</p> : null}
                   {day.events.map((event) => {
-                    const span = spans.get(event.id) ?? spanFor(event);
                     const price = eventPricePresentation(event);
                     return (
                       <Link key={event.id} to={eventPublicPath(event)} className="grid grid-cols-[64px_72px_minmax(0,1fr)_auto] items-center gap-4 border-t border-line py-3">

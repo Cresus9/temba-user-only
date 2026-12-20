@@ -3,6 +3,7 @@ import { calendarDayInZone, parseLocalDate } from './formatters';
 import { eventPricePresentation } from './labels';
 import {
   addDays,
+  dedupeEvents,
   isPastSpan,
   spanFor,
   weekdayIndex,
@@ -12,6 +13,11 @@ import {
 
 const DAY_SHORT = ['Dim.', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.'];
 
+function stillListed(event: Event, spans: Map<string, ScheduleSpan>, today: string): boolean {
+  if (event.is_permanent) return true;
+  return !isPastSpan(spans.get(event.id) ?? spanFor(event), today);
+}
+
 /** À la une: currently featured, non-permanent, still upcoming. No unfeatured fallback. */
 export function onlyFeaturedEvents(
   events: Event[],
@@ -20,7 +26,29 @@ export function onlyFeaturedEvents(
 ): Event[] {
   return events.filter((event) => {
     if (event.featured !== true || event.is_permanent) return false;
-    return !isPastSpan(spans.get(event.id) ?? spanFor(event), today);
+    return stillListed(event, spans, today);
+  });
+}
+
+/**
+ * Homepage “À la une” hero.
+ * `running` covers multi-day events whose primary `events.date` is already past
+ * while a later active `event_dates` day is still today (get-events drops those).
+ */
+export function selectHomeHeroEvents(
+  events: Event[],
+  running: Event[],
+  permanent: Event[],
+  spans: Map<string, ScheduleSpan>,
+  today = calendarDayInZone(),
+  limit = 2,
+): Event[] {
+  const pool = dedupeEvents([...events, ...running, ...permanent]);
+  const flagged = pool.filter((event) => event.featured && stillListed(event, spans, today));
+  const list = (flagged.length ? flagged : pool.filter((event) => event.image_url && stillListed(event, spans, today))).slice(0, limit);
+  return list.sort((a, b) => {
+    if (Boolean(a.is_permanent) !== Boolean(b.is_permanent)) return a.is_permanent ? 1 : -1;
+    return String(a.date || '').localeCompare(String(b.date || ''));
   });
 }
 
