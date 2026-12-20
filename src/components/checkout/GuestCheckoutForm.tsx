@@ -9,6 +9,8 @@ import toast from 'react-hot-toast';
 import { formatCheckoutPrice } from '../../utils/formatters';
 import { buyerPayableTotal } from '../../utils/checkoutTotals';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
+import { extractOtp, isOtpDigitKey, otpFromUserInput, otpValidationMessage } from '../../utils/orangeMoneyOtp';
+import { burkinaPhoneValidationMessage, orangePrefixWarning } from '../../utils/burkinaMobileMoney';
 
 /**
  * Normalize a phone input to E.164-ish for Burkina Faso (+226).
@@ -88,6 +90,8 @@ export default function GuestCheckoutForm({
   const [submitting, setSubmitting] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [nameError, setNameError] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [pricedSelections, setPricedSelections] = useState<Array<{ ticket_type_id: string; quantity: number; price: number }>>([]);
 
   // Fetch ticket prices
@@ -193,8 +197,26 @@ export default function GuestCheckoutForm({
       // ═══════════════════════════════════════════════════════
       // ⚠️ MOBILE MONEY - Use pawaPay for guest checkout
       // ═══════════════════════════════════════════════════════
+      const guestPhoneError = burkinaPhoneValidationMessage(formData.phone, '+226');
+      if (guestPhoneError) {
+        setPhoneError(guestPhoneError);
+        toast.error(guestPhoneError);
+        setSubmitting(false);
+        return;
+      }
+      if (formData.provider === 'orange' && formData.preAuthorisationCode) {
+        const otpMessage = otpValidationMessage(extractOtp(formData.preAuthorisationCode));
+        if (otpMessage) {
+          setOtpError(otpMessage);
+          toast.error(otpMessage);
+          setSubmitting(false);
+          return;
+        }
+      }
+
       // Create guest order first
       const intlPhone = toInternationalPhone(formData.phone);
+      const otpToSend = formData.preAuthorisationCode ? extractOtp(formData.preAuthorisationCode) : undefined;
       const orderResult: any = await orderService.createGuestOrder({
         email: '',
         name: formData.name,
@@ -207,7 +229,7 @@ export default function GuestCheckoutForm({
         paymentDetails: {
           provider: formData.provider,
           phone: intlPhone,
-          preAuthorisationCode: formData.preAuthorisationCode || undefined
+          preAuthorisationCode: otpToSend || undefined
         } as any
       });
 
@@ -252,7 +274,7 @@ export default function GuestCheckoutForm({
         method: 'mobile_money',
         phone: intlPhone,
         provider: formData.provider, // Map to pawaPay format
-        preAuthorisationCode: formData.preAuthorisationCode || undefined, // OTP for second attempt (if provided)
+        preAuthorisationCode: otpToSend || undefined, // OTP for second attempt (if provided)
         return_url: `${window.location.origin}/payment/success?order=${orderResult.orderId}`,
         cancel_url: `${window.location.origin}/payment/cancelled?order=${orderResult.orderId}`,
         description: `Billets d'événement (Invité) - ${eventId}`,
@@ -418,15 +440,30 @@ export default function GuestCheckoutForm({
                 </div>
                 <input
                   type="tel"
+                  name="mm-payment-phone"
                   value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  onChange={(e) => {
+                    setPhoneError(null);
+                    setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') });
+                  }}
                   className="flex-1 min-w-0 h-11 px-3.5 border border-line rounded-r-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
                   placeholder="XX XX XX XX"
                   inputMode="tel"
-                  autoComplete="tel-national"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                 />
               </div>
+              {phoneError && (
+                <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+              )}
+              {!phoneError && paymentMethod === 'mobile_money' && orangePrefixWarning(formData.phone, '+226', formData.provider) && (
+                <p role="status" className="mt-1.5 text-[12px] font-semibold text-amber-800">
+                  {orangePrefixWarning(formData.phone, '+226', formData.provider)}
+                </p>
+              )}
             </div>
             
             {/* Pre-authorization code - Only show if backend requires it (PRE_AUTH_REQUIRED) */}
@@ -457,12 +494,26 @@ export default function GuestCheckoutForm({
                 <input
                   type="text"
                   value={formData.preAuthorisationCode}
-                  onChange={(e) => setFormData({ ...formData, preAuthorisationCode: e.target.value })}
+                  onChange={(e) => {
+                    setOtpError(null);
+                    setFormData({ ...formData, preAuthorisationCode: otpFromUserInput(e.target.value) });
+                  }}
+                  onPaste={(e) => {
+                    const text = e.clipboardData?.getData('text') ?? '';
+                    e.preventDefault();
+                    setOtpError(null);
+                    setFormData({ ...formData, preAuthorisationCode: extractOtp(text) });
+                  }}
                   className="flex-1 h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
                   placeholder="Entrez le code OTP"
-                  maxLength={10}
                   inputMode="numeric"
+                  pattern="[0-9]*"
                   autoComplete="one-time-code"
+                  onKeyDown={(e) => {
+                    if (!e.ctrlKey && !e.metaKey && !e.altKey && !isOtpDigitKey(e.key)) {
+                      e.preventDefault();
+                    }
+                  }}
                   style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                   required
                 />
@@ -478,6 +529,9 @@ export default function GuestCheckoutForm({
                   Annuler
                 </button>
               </div>
+              {otpError && (
+                <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{otpError}</p>
+              )}
             </div>
           </div>
 

@@ -13,15 +13,52 @@ export function sanitizeOtp(raw: string): string {
   return String(raw ?? '').replace(/\D/g, '').slice(0, OTP_LENGTH);
 }
 
+const STANDALONE_OTP = /(?<!\d)\d{6}(?!\d)/g;
+const SPACED_OTP = /(?<!\d)(\d{3})[\s.-](\d{3})(?!\d)/;
+
+function lastStandaloneOtp(text: string): string | null {
+  const matches = [...text.matchAll(STANDALONE_OTP)].map((m) => m[0]);
+  return matches.length ? matches[matches.length - 1] : null;
+}
+
 /**
  * Text pasted into the OTP field (often the whole SMS). Prefer a standalone
- * 6-digit run, else the digits typed with spaces or dashes (« 123 456 »).
+ * 6-digit run (the last one after « code » / « OTP » when several appear, so a
+ * 6-digit amount is not taken as the code). Else a spaced « 482 915 ». Else
+ * keep digits up to 6 characters.
  */
 export function extractOtp(pasted: string): string {
   const text = String(pasted ?? '');
-  const standalone = text.match(/(?<!\d)\d{6}(?!\d)/);
-  if (standalone) return standalone[0];
+  const keywordAt = text.search(/\b(code|otp|confirmation)\b/i);
+  const searchIn = keywordAt >= 0 ? text.slice(keywordAt) : text;
+  const fromKeyword = lastStandaloneOtp(searchIn);
+  if (fromKeyword) return fromKeyword;
+  const fromWhole = lastStandaloneOtp(text);
+  if (fromWhole) return fromWhole;
+  const spaced = searchIn.match(SPACED_OTP) || text.match(SPACED_OTP);
+  if (spaced) return `${spaced[1]}${spaced[2]}`;
   return sanitizeOtp(text);
+}
+
+/**
+ * Value typed or pasted into the OTP input. The box only ever holds digits:
+ * letters and symbols are stripped. A full SMS (or more than 6 digits) is
+ * reduced to the standalone 6-digit code so raw SMS text never reaches pawaPay.
+ */
+export function otpFromUserInput(raw: string): string {
+  const text = String(raw ?? '');
+  if (!text) return '';
+  const digits = text.replace(/\D/g, '');
+  // Letters, extra digits, or a long paste: pull the 6-digit code out of the SMS.
+  if (/[^\d\s.-]/.test(text) || digits.length > OTP_LENGTH || text.trim().length > OTP_LENGTH + 3) {
+    return extractOtp(text).replace(/\D/g, '').slice(0, OTP_LENGTH);
+  }
+  return sanitizeOtp(text);
+}
+
+/** True when a key should be ignored in the OTP box (letters, symbols). */
+export function isOtpDigitKey(key: string): boolean {
+  return key.length !== 1 || /\d/.test(key);
 }
 
 export function isValidOtp(value: string): boolean {

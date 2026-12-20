@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   sanitizeOtp,
   extractOtp,
+  otpFromUserInput,
+  isOtpDigitKey,
   isValidOtp,
   otpValidationMessage,
   orangeUssdCode,
@@ -20,6 +22,35 @@ describe('Orange Money OTP input', () => {
     expect(extractOtp('Votre code Orange Money est 482915. Ne le partagez pas.')).toBe('482915');
     expect(extractOtp('482 915')).toBe('482915');
     expect(extractOtp('4829151234')).toBe('482915');
+  });
+
+  it('extracts the OTP from a full ~94-character Orange Money SMS', () => {
+    const sms =
+      'Orange Money: votre code de paiement est 482915. Valable 10 min. Ne le communiquez a personne.';
+    expect(sms.length).toBeGreaterThanOrEqual(90);
+    expect(extractOtp(sms)).toBe('482915');
+    expect(otpFromUserInput(sms)).toBe('482915');
+    expect(extractOtp(sms).length).toBe(6);
+  });
+
+  it('prefers the OTP after « code » when the SMS also contains a 6-digit amount', () => {
+    expect(extractOtp('Paiement de 100000 FCFA. Votre code Orange Money est 482915.')).toBe('482915');
+  });
+
+  it('falls back to the first 6 digits when no standalone 6-digit token is found', () => {
+    expect(extractOtp('code 12-34-56-78')).toBe('123456');
+    expect(otpFromUserInput('48 29-1a5')).toBe('482915');
+  });
+
+  it('never leaves letters or symbols in the OTP field', () => {
+    expect(otpFromUserInput('12ab34')).toBe('1234');
+    expect(otpFromUserInput('abcdef')).toBe('');
+    expect(otpFromUserInput('12#34!')).toBe('1234');
+    expect(otpFromUserInput('482915')).toMatch(/^\d{6}$/);
+    expect(isOtpDigitKey('5')).toBe(true);
+    expect(isOtpDigitKey('a')).toBe(false);
+    expect(isOtpDigitKey('#')).toBe(false);
+    expect(isOtpDigitKey('Backspace')).toBe(true);
   });
 
   it('accepts exactly 6 digits only', () => {
