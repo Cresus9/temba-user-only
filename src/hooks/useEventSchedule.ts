@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Event } from '../types/event';
 import { supabase } from '../lib/supabase-client';
 import { calendarDayInZone } from '../utils/formatters';
-import { addDays, categoryKind, spanFor, type CategoryKind, type ScheduleSpan } from '../utils/eventDisplay';
+import { addDays, categoryKind, isActiveEventDate, spanFor, type CategoryKind, type ScheduleSpan } from '../utils/eventDisplay';
 
 export function useEventSchedule(events: Event[]) {
   const [spans, setSpans] = useState<Map<string, ScheduleSpan>>(new Map());
@@ -27,15 +27,16 @@ export function useEventSchedule(events: Event[]) {
       const chunks: string[][] = [];
       for (let i = 0; i < idList.length; i += 80) chunks.push(idList.slice(i, i + 80));
 
-      const dateRows: { event_id: string; date: string }[] = [];
+      const dateRows: { event_id: string; date: string; status?: string | null }[] = [];
       for (const chunk of chunks) {
-        const { data, error } = await supabase.from('event_dates').select('event_id, date').in('event_id', chunk);
+        const { data, error } = await supabase.from('event_dates').select('event_id, date, status').in('event_id', chunk);
         if (error) break;
-        dateRows.push(...((data ?? []) as { event_id: string; date: string }[]));
+        dateRows.push(...((data ?? []) as { event_id: string; date: string; status?: string | null }[]));
       }
 
       const byEvent = new Map<string, string[]>();
       dateRows.forEach((row) => {
+        if (!isActiveEventDate(row.status)) return;
         const day = String(row.date || '').split('T')[0];
         if (!day) return;
         const list = byEvent.get(row.event_id) ?? [];
@@ -59,8 +60,9 @@ export function useEventSchedule(events: Event[]) {
       ]);
       const extraIds = ((started ?? []) as { id: string }[]).map((event) => event.id).filter((id) => !idList.includes(id));
       if (extraIds.length) {
-        const { data: extraDates } = await supabase.from('event_dates').select('event_id, date').in('event_id', extraIds);
-        (extraDates ?? []).forEach((row: { event_id: string; date: string }) => {
+        const { data: extraDates } = await supabase.from('event_dates').select('event_id, date, status').in('event_id', extraIds);
+        (extraDates ?? []).forEach((row: { event_id: string; date: string; status?: string | null }) => {
+          if (!isActiveEventDate(row.status)) return;
           const day = String(row.date || '').split('T')[0];
           if (!day) return;
           const list = byEvent.get(row.event_id) ?? [];

@@ -32,7 +32,8 @@ import { shortPlace } from '../utils/eventGeo';
 import { formatCalendarDate, formatEventTime } from '../utils/formatters';
 import { eventPricePresentation } from '../utils/labels';
 import { eventPublicPath } from '../utils/eventPath';
-import { dedupeEvents, isPastSpan, spanFor } from '../utils/eventDisplay';
+import { dedupeEvents } from '../utils/eventDisplay';
+import { selectHomeHeroEvents } from '../utils/homeFeed';
 import FlyerFrame from '../components/events/FlyerFrame';
 const CHIP = [
   { kind: 'concert' as const, label: 'Concerts', icon: MusicNotes, to: '/events?category=concerts' },
@@ -77,15 +78,10 @@ export default function Home() {
     navigate(`/events${params.toString() ? `?${params}` : ''}`);
   };
 
-  const featured = useMemo(() => {
-    const pool = dedupeEvents([...(filteredEvents ?? []), ...permanent]);
-    const flagged = pool.filter((event) => event.featured && (event.is_permanent || !isPastSpan(spans.get(event.id) ?? spanFor(event))));
-    const list = (flagged.length ? flagged : pool.filter((event) => event.image_url && (event.is_permanent || !isPastSpan(spans.get(event.id) ?? spanFor(event))))).slice(0, 2);
-    return list.sort((a, b) => {
-      if (Boolean(a.is_permanent) !== Boolean(b.is_permanent)) return a.is_permanent ? 1 : -1;
-      return String(a.date || '').localeCompare(String(b.date || ''));
-    });
-  }, [filteredEvents, permanent, spans]);
+  const featured = useMemo(
+    () => selectHomeHeroEvents(filteredEvents ?? [], running, permanent, spans),
+    [filteredEvents, running, permanent, spans],
+  );
 
   const goToSlide = (next: number) => {
     if (featured.length === 0) return;

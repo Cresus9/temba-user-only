@@ -8,6 +8,7 @@ import {
   onlyFeaturedEvents,
   runsOnDay,
   secondConcertCity,
+  selectHomeHeroEvents,
 } from '../homeFeed';
 
 function event(partial: Partial<Event> & { id: string }): Event {
@@ -52,6 +53,68 @@ describe('onlyFeaturedEvents', () => {
       [past.id, spanFor(past)],
     ]);
     expect(onlyFeaturedEvents([featured, ordinary, permanent, past], spans, '2026-12-03').map((row) => row.id)).toEqual(['a']);
+  });
+
+  it('keeps a featured single-day event on its event day', () => {
+    const featured = event({ id: 'today', featured: true, date: '2026-12-20' });
+    const spans = new Map([[featured.id, spanFor(featured)]]);
+    expect(onlyFeaturedEvents([featured], spans, '2026-12-20').map((row) => row.id)).toEqual(['today']);
+  });
+
+  it('drops a featured single-day event the day after it ends', () => {
+    const featured = event({ id: 'yesterday', featured: true, date: '2026-12-19' });
+    const spans = new Map([[featured.id, spanFor(featured)]]);
+    expect(onlyFeaturedEvents([featured], spans, '2026-12-20')).toEqual([]);
+  });
+});
+
+describe('selectHomeHeroEvents', () => {
+  it('keeps a featured multi-day event on its final day when get-events omitted it', () => {
+    const zone1 = event({
+      id: 'zone1',
+      featured: true,
+      date: '2026-12-19',
+      title: 'Festival de la Zone 1 – 5e édition',
+      image_url: 'https://example.com/zone1.jpg',
+    });
+    const bobo = event({
+      id: 'bobo',
+      featured: true,
+      date: '2026-12-26',
+      title: 'Festival Bobo Ambiance – 5e édition',
+      image_url: 'https://example.com/bobo.jpg',
+    });
+    const spans = new Map([
+      [zone1.id, spanFor(zone1, { dates: ['2026-12-19', '2026-12-20'], min: '', max: '' })],
+      [bobo.id, spanFor(bobo, { dates: ['2026-12-26', '2026-12-27'], min: '', max: '' })],
+    ]);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, '2026-12-20').map((row) => row.id)).toEqual(['zone1', 'bobo']);
+  });
+
+  it('drops the multi-day featured event the day after its final date', () => {
+    const zone1 = event({
+      id: 'zone1',
+      featured: true,
+      date: '2026-12-19',
+      image_url: 'https://example.com/zone1.jpg',
+    });
+    const bobo = event({
+      id: 'bobo',
+      featured: true,
+      date: '2026-12-26',
+      image_url: 'https://example.com/bobo.jpg',
+    });
+    const spans = new Map([
+      [zone1.id, spanFor(zone1, { dates: ['2026-12-19', '2026-12-20'], min: '', max: '' })],
+      [bobo.id, spanFor(bobo)],
+    ]);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, '2026-12-21').map((row) => row.id)).toEqual(['bobo']);
+  });
+
+  it('keeps a featured single-day event on the hero on its event day', () => {
+    const featured = event({ id: 'today', featured: true, date: '2026-12-20', image_url: 'https://example.com/today.jpg' });
+    const spans = new Map([[featured.id, spanFor(featured)]]);
+    expect(selectHomeHeroEvents([featured], [], [], spans, '2026-12-20').map((row) => row.id)).toEqual(['today']);
   });
 });
 

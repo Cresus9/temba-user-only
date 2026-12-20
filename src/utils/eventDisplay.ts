@@ -1,5 +1,5 @@
 import type { Event } from '../types/event';
-import { calendarDayInZone, formatCalendarDate, formatEventTime } from './formatters';
+import { calendarDayInZone, formatCalendarDate, formatEventTime, parseLocalDate } from './formatters';
 import { SHOW_FREE_FROM_ZERO_PRICE } from './labels';
 import { shortPlace } from './eventGeo';
 
@@ -55,12 +55,35 @@ export function spanFor(event: Event, extra?: ScheduleSpan | null): ScheduleSpan
   return { dates, min: dates[0] || '', max: dates[dates.length - 1] || '' };
 }
 
+/** Compare calendar days with parseLocalDate so YYYY-MM-DD never shifts via UTC. */
+function calendarDayTime(day: string): number {
+  return parseLocalDate(ymd(day)).getTime();
+}
+
+/**
+ * An event stays listed through its final calendar day.
+ * Single-day: eligible all day on D, past once today is after D.
+ * Multi-day: eligible through span.max (latest active event_dates day, or events.date).
+ */
 export function isPastSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
-  return Boolean(span.max) && span.max < today;
+  if (!span.max || !today) return false;
+  const end = calendarDayTime(span.max);
+  const now = calendarDayTime(today);
+  return Number.isFinite(end) && Number.isFinite(now) && end < now;
 }
 
 export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
-  return Boolean(span.min && span.max && span.min < today && span.max >= today);
+  if (!span.min || !span.max || !today) return false;
+  const start = calendarDayTime(span.min);
+  const end = calendarDayTime(span.max);
+  const now = calendarDayTime(today);
+  return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(now) && start < now && end >= now;
+}
+
+/** Public listings keep ACTIVE event_dates; missing status is treated as active. */
+export function isActiveEventDate(status?: string | null): boolean {
+  if (status == null || String(status).trim() === '') return true;
+  return String(status).toLowerCase() === 'active';
 }
 
 export function overlaps(span: ScheduleSpan, start: string, end: string): boolean {
