@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Copy, Loader2, Phone } from 'lucide-react';
 import { WhatsappLogo } from '@phosphor-icons/react';
-import { failedPaymentDisplayMessage, isValidOtp, sanitizeOtp } from '../utils/orangeMoneyOtp';
+import { extractOtp, failedPaymentDisplayMessage, isOtpDigitKey, isValidOtp, otpFromUserInput } from '../utils/orangeMoneyOtp';
 import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase-client';
 import { postEdgeFunctionAnon } from '../lib/payments/edge';
@@ -241,7 +241,7 @@ export default function PaymentStatus() {
       const verify = await postEdgeFunctionAnon<VerifyResult>('create-pawapay-payment', {
         payment_id: paymentId,
         order_id: orderId,
-        preAuthorisationCode: otpCode,
+        preAuthorisationCode: extractOtp(otpCode),
       });
       const st = String(verify.state || '').toLowerCase();
       if (verify.requires_pre_auth) {
@@ -368,12 +368,22 @@ export default function PaymentStatus() {
 
               <input
                 value={otpCode}
-                onChange={e => setOtpCode(sanitizeOtp(e.target.value))}
-                maxLength={6}
+                onChange={e => setOtpCode(otpFromUserInput(e.target.value))}
+                onPaste={e => {
+                  const text = e.clipboardData?.getData('text') ?? '';
+                  e.preventDefault();
+                  setOtpCode(extractOtp(text));
+                }}
                 className="w-full h-11 rounded-lg border border-line bg-paper px-3 text-[14px] text-ink placeholder:text-ink-mute focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
                 placeholder="Code à 6 chiffres"
                 inputMode="numeric"
+                pattern="[0-9]*"
                 autoComplete="one-time-code"
+                onKeyDown={e => {
+                  if (!e.ctrlKey && !e.metaKey && !e.altKey && !isOtpDigitKey(e.key)) {
+                    e.preventDefault();
+                  }
+                }}
                 style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
               />
 

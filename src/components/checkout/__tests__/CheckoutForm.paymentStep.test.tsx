@@ -167,7 +167,7 @@ describe('Checkout payment step — method first, then only that method’s fiel
     expect(nameInput()!.getAttribute('autocomplete')).toBe('name');
     expect(mmPhone()!.getAttribute('inputmode')).toBe('tel');
     expect(mmPhone()!.getAttribute('type')).toBe('tel');
-    expect(mmPhone()!.getAttribute('autocomplete')).toBe('tel-national');
+    expect(mmPhone()!.getAttribute('autocomplete')).toBe('off');
     // +226 is the prefilled dial code
     expect(screen.getByText('+226')).toBeTruthy();
     fireEvent.click(tile(/Carte/));
@@ -228,8 +228,29 @@ describe('Checkout payment step — method first, then only that method’s fiel
     fireEvent.change(mmPhone()!, { target: { value: '12' } });
     expect(screen.queryByText('Entrez votre numéro.')).toBeNull();
     fireEvent.click(document.getElementById('checkout-pay')!);
-    expect(await screen.findByText('Numéro invalide. Vérifiez-le.')).toBeTruthy();
+    expect(await screen.findByText('Un numéro burkinabè a 8 chiffres. Il en manque 6.')).toBeTruthy();
     expect(orderService.createGuestOrder).not.toHaveBeenCalled();
+  });
+
+  it('refuses a 7-digit Burkina number before sending payment', async () => {
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '5728743' } });
+    fireEvent.change(otpInput()!, { target: { value: '482915' } });
+    fireEvent.click(document.getElementById('checkout-pay')!);
+    expect(await screen.findByText('Un numéro burkinabè a 8 chiffres. Il en manque 1.')).toBeTruthy();
+    expect(orderService.createGuestOrder).not.toHaveBeenCalled();
+  });
+
+  it('warns when Orange Money is selected with a Moov prefix, without blocking', async () => {
+    renderForm();
+    await screen.findByText('Payer avec');
+    fireEvent.change(mmPhone()!, { target: { value: '71 34 31 50' } });
+    const warning = await screen.findByTestId('orange-prefix-warning');
+    expect(warning.textContent).toMatch(/Moov Africa/);
+    expect(warning.textContent).toMatch(/\*144\*4\*6/);
+    fireEvent.click(tile(/Moov Money/));
+    expect(screen.queryByTestId('orange-prefix-warning')).toBeNull();
   });
 });
 
@@ -242,7 +263,7 @@ describe('Orange Money — the 6-digit code is asked before Payer', () => {
     expect(screen.getByText(/code à 6 chiffres/, { selector: 'b' })).toBeTruthy();
     const input = otpInput()!;
     expect(input.getAttribute('inputmode')).toBe('numeric');
-    expect(input.getAttribute('maxlength')).toBe('6');
+    expect(input.getAttribute('pattern')).toBe('[0-9]*');
     expect(input.getAttribute('autocomplete')).toBe('one-time-code');
     // the code field comes before the Payer button
     expect(input.compareDocumentPosition(document.getElementById('checkout-pay')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -252,6 +273,18 @@ describe('Orange Money — the 6-digit code is asked before Payer', () => {
     renderForm();
     await screen.findByText('Payer avec');
     fireEvent.change(otpInput()!, { target: { value: '48 29-1a5' } });
+    expect(otpInput()!.value).toBe('482915');
+    fireEvent.change(otpInput()!, { target: { value: '12ab34' } });
+    expect(otpInput()!.value).toBe('1234');
+    expect(otpInput()!.value).toMatch(/^\d*$/);
+  });
+
+  it('pastes a full Orange Money SMS and keeps only the 6-digit code', async () => {
+    renderForm();
+    await screen.findByText('Payer avec');
+    const sms =
+      'Orange Money: votre code de paiement est 482915. Valable 10 min. Ne le communiquez a personne.';
+    fireEvent.paste(otpInput()!, { clipboardData: { getData: () => sms } });
     expect(otpInput()!.value).toBe('482915');
   });
 

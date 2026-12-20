@@ -19,8 +19,9 @@ import { formatCheckoutPrice } from '../../utils/formatters';
 import { persistGuestWallet, realGuestEmail, resolveGuestEmail, resolveGuestName } from '../../services/guestTicketService';
 import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
+import { burkinaPhoneValidationMessage, isBurkinaDialCode, isBurkinaLocalNumber, orangePrefixWarning } from '../../utils/burkinaMobileMoney';
 import { LockSimple, WarningCircle, WhatsappLogo, CopySimple, PhoneCall } from '@phosphor-icons/react';
-import { sanitizeOtp, extractOtp, otpValidationMessage, orangeUssdCode, describeMobileMoneyError, type MobileMoneyError } from '../../utils/orangeMoneyOtp';
+import { extractOtp, otpFromUserInput, isOtpDigitKey, otpValidationMessage, orangeUssdCode, describeMobileMoneyError, type MobileMoneyError } from '../../utils/orangeMoneyOtp';
 import { trackCheckoutEvent } from '../../lib/checkoutAnalytics';
 import { rememberMetaOrder, trackInitiateCheckout } from '../../lib/metaPixel';
 import { consumeAttributionOnPaidOrder } from '../../utils/referralStorage';
@@ -439,8 +440,17 @@ export default function CheckoutForm({
           focusField('guest-checkout-email');
           return false;
         }
-        const phoneOk = isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode));
+        const phoneOk = isBurkinaDialCode(phoneCountryCode)
+          ? isBurkinaLocalNumber(formData.phone, phoneCountryCode)
+          : isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode));
         const emailOk = emailRegex.test(emailTyped);
+        if (formData.phone.trim() && isBurkinaDialCode(phoneCountryCode) && !phoneOk) {
+          const cardPhoneError = burkinaPhoneValidationMessage(formData.phone, phoneCountryCode);
+          toast.error(cardPhoneError || 'Veuillez entrer un numéro de téléphone valide');
+          setPhoneError(cardPhoneError);
+          focusField('guest-checkout-phone');
+          return false;
+        }
         if (!emailOk && !phoneOk) {
           toast.error('Pour la carte, entrez un e-mail ou un numéro de téléphone');
           setEmailError('Entrez un e-mail ou un numéro de téléphone.');
@@ -477,6 +487,16 @@ export default function CheckoutForm({
         return false;
       }
       const fullPhone = toInternationalPhone(formData.phone, phoneCountryCode);
+      const burkinaPhoneError = isBurkinaDialCode(phoneCountryCode)
+        ? burkinaPhoneValidationMessage(formData.phone, phoneCountryCode)
+        : null;
+      if (burkinaPhoneError) {
+        console.error('❌ [VALIDATE] Burkina phone length:', formData.phone);
+        toast.error(burkinaPhoneError);
+        setPhoneError(burkinaPhoneError);
+        focusField('checkout-mm-phone');
+        return false;
+      }
       if (!isValidPhone(fullPhone)) {
         console.error('❌ [VALIDATE] Invalid phone format:', fullPhone);
         toast.error('Veuillez entrer un numéro de téléphone valide');
@@ -487,7 +507,7 @@ export default function CheckoutForm({
       console.log('✅ [VALIDATE] Phone format valid');
       // Orange Money needs the 6-digit code from *144*4*6*…# before anything is sent.
       if (formData.provider === 'orange') {
-        const otpMessage = otpValidationMessage(formData.preAuthorisationCode);
+        const otpMessage = otpValidationMessage(extractOtp(formData.preAuthorisationCode) || formData.preAuthorisationCode);
         if (otpMessage) {
           setOtpError(otpMessage);
           trackCheckoutEvent('payment_otp_invalid', { provider: 'orange', reason: formData.preAuthorisationCode ? 'wrong_length' : 'empty' });
@@ -620,7 +640,9 @@ export default function CheckoutForm({
         paymentDetails = paymentMethod === 'mobile_money' ? {
           provider: formData.provider,
           phone: toInternationalPhone(formData.phone, phoneCountryCode),
-          preAuthorisationCode: formData.preAuthorisationCode // Include OTP if provided
+          preAuthorisationCode: formData.preAuthorisationCode
+            ? extractOtp(formData.preAuthorisationCode)
+            : formData.preAuthorisationCode // Include OTP if provided
         } : {
           cardNumber: formData.cardNumber,
           expiryDate: formData.expiryDate,
@@ -1041,7 +1063,10 @@ export default function CheckoutForm({
   const usingSavedMethod = Boolean(selectedSavedMethod && !useNewMethod);
   const missingForPay: string[] = [];
   if (paymentMethod === 'mobile_money' && !usingSavedMethod && !awaitingLogin) {
-    if (!isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode))) missingForPay.push('votre numéro');
+    const phoneReady = isBurkinaDialCode(phoneCountryCode)
+      ? isBurkinaLocalNumber(formData.phone, phoneCountryCode)
+      : isValidPhone(toInternationalPhone(formData.phone, phoneCountryCode));
+    if (!phoneReady) missingForPay.push('votre numéro');
     if (formData.provider === 'orange' && otpValidationMessage(formData.preAuthorisationCode)) missingForPay.push('votre code à 6 chiffres');
   }
   const missingHint = missingForPay.length ? `Il manque ${missingForPay.join(' et ')}` : null;
@@ -1299,7 +1324,7 @@ export default function CheckoutForm({
                 {/* Orange Money */}
                 <button
                   type="button"
-                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'orange' }); }}
+                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setPhoneError(null); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'orange' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'orange'
                       ? 'border-brand bg-brand/5'
@@ -1321,7 +1346,7 @@ export default function CheckoutForm({
                 {/* Moov Money */}
                 <button
                   type="button"
-                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'moov' }); }}
+                  onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setPhoneError(null); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'moov' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'mobile_money' && formData.provider === 'moov'
                       ? 'border-brand bg-brand/5'
@@ -1352,7 +1377,7 @@ export default function CheckoutForm({
                 {/* Card */}
                 <button
                   type="button"
-                  onClick={() => { setPaymentMethod('card'); setOtpError(null); setPayError(null); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'card' }); }}
+                  onClick={() => { setPaymentMethod('card'); setOtpError(null); setPayError(null); setPhoneError(null); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'card' }); }}
                   className={`relative flex flex-col items-center gap-1.5 md:gap-2 p-2 pt-3 pb-2 md:p-3 md:pt-4 md:pb-3 border-2 rounded-2xl transition-all ${
                     paymentMethod === 'card'
                       ? 'border-brand bg-brand-50/60'
@@ -1434,7 +1459,7 @@ export default function CheckoutForm({
                       <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
                       <input
                         id="checkout-mm-phone"
-                        name="tel"
+                        name="mm-payment-phone"
                         type="tel"
                         value={formData.phone}
                         onChange={(e) => { setPhoneError(null); setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') }); }}
@@ -1451,16 +1476,30 @@ export default function CheckoutForm({
                         }`}
                         placeholder="70 00 00 00"
                         inputMode="tel"
-                        autoComplete="tel-national"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
                         enterKeyHint="go"
                         aria-invalid={Boolean(phoneError)}
-                        aria-describedby={phoneError ? 'checkout-mm-phone-error' : undefined}
+                        aria-describedby={
+                          phoneError
+                            ? 'checkout-mm-phone-error'
+                            : orangePrefixWarning(formData.phone, phoneCountryCode, formData.provider)
+                              ? 'checkout-mm-phone-prefix-warning'
+                              : undefined
+                        }
                         style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                         required
                       />
                     </div>
                     {phoneError && (
                       <p id="checkout-mm-phone-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+                    )}
+                    {!phoneError && orangePrefixWarning(formData.phone, phoneCountryCode, formData.provider) && (
+                      <p id="checkout-mm-phone-prefix-warning" role="status" data-testid="orange-prefix-warning" className="mt-1.5 text-[12px] font-semibold text-amber-800">
+                        {orangePrefixWarning(formData.phone, phoneCountryCode, formData.provider)}
+                      </p>
                     )}
                     <p className="text-[11px] text-ink-mute/85 mt-1.5 leading-relaxed">
                       {isGuestCheckout
@@ -1551,7 +1590,7 @@ export default function CheckoutForm({
                       type="text"
                       value={formData.preAuthorisationCode}
                       onChange={(e) => {
-                        const next = sanitizeOtp(e.target.value);
+                        const next = otpFromUserInput(e.target.value);
                         setOtpError(null);
                         setPayError(null);
                         setFormData({ ...formData, preAuthorisationCode: next });
@@ -1567,11 +1606,14 @@ export default function CheckoutForm({
                         if (e.key === 'Enter') {
                           e.preventDefault();
                           document.getElementById('checkout-pay')?.click();
+                          return;
+                        }
+                        if (!e.ctrlKey && !e.metaKey && !e.altKey && !isOtpDigitKey(e.key)) {
+                          e.preventDefault();
                         }
                       }}
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      maxLength={6}
                       autoComplete="one-time-code"
                       enterKeyHint="go"
                       placeholder="000000"
@@ -1743,6 +1785,9 @@ export default function CheckoutForm({
                             required={!formData.email.trim()}
                           />
                         </div>
+                        {phoneError && (
+                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+                        )}
                       </div>
                       {waNumber !== '' && (
                         <>

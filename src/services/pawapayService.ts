@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase-client';
 import { metaBrowserMatch } from '../lib/metaPixel';
 import { resolveEventRef } from '../lib/attribution/eventRef';
 import { attributionCheckoutPayload } from '../utils/referralStorage';
+import { extractOtp } from '../utils/orangeMoneyOtp';
 
 export interface CreatePawaPayPaymentRequest {
   idempotency_key: string;
@@ -101,6 +102,10 @@ class PawaPayService {
     try {
       const attribution = await attributionCheckoutPayload(await resolveEventRef(request.event_id));
       const { guest_token: guestToken, ...paymentRequest } = request;
+      // Never send a pasted SMS to pawaPay: keep only the 6-digit Orange OTP.
+      if (paymentRequest.preAuthorisationCode) {
+        paymentRequest.preAuthorisationCode = extractOtp(paymentRequest.preAuthorisationCode);
+      }
       console.log('Creating pawaPay payment with request:', paymentRequest);
       const requestBody = JSON.stringify({
         ...paymentRequest,

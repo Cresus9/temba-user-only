@@ -100,9 +100,11 @@ describe('Checkout — billets WhatsApp automatiques', () => {
 
   it('signed-in phone-only account shows the WhatsApp notice', async () => {
     authState.user = { email: '22670123456@temba.temp' };
-    authState.profile = { email: '22670123456@temba.temp' };
+    authState.profile = { email: '22670123456@temba.temp', phone: '+22671343150' } as any;
     renderForm();
     await screen.findByText('Payer avec');
+    expect(mmPhone()!.value).toBe('');
+    expect(mmPhone()!.getAttribute('autocomplete')).toBe('off');
     fireEvent.change(mmPhone()!, { target: { value: '70 12 34 56' } });
     expect(ticketNotice()!.textContent).toMatch(/seront envoyés sur WhatsApp/);
     expect(ticketNotice()!.querySelector('input')).toBeNull();
