@@ -42,7 +42,7 @@ function calendarHref(event: Event) {
 
 function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, ScheduleSpan> }) {
   const [index, setIndex] = useState(0);
-  const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event), calendarDayInZone()));
+  const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event)));
   const event = featured[index];
   if (!event) return null;
   const span = spans.get(event.id) ?? spanFor(event);
@@ -123,6 +123,7 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
   const { spans, kinds, concertIds, running } = useEventSchedule(events);
   const catalog = useMemo(() => dedupeEvents([...events, ...running]), [events, running]);
   const today = calendarDayInZone();
+  const nowMs = Date.now();
   const [view, setView] = useState<'list' | 'grid'>('list');
   const [sheet, setSheet] = useState(false);
   const [filters, setFilters] = useState<QuickFilterState>({
@@ -139,7 +140,7 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
 
   const matches = (event: Event, criteria: { city: string; kind: '' | CategoryKind; band: '' | 'lt5' | 'mid' | 'gt10'; when: '' | 'today' | 'weekend' | 'week' | 'month'; tonight: boolean; weekend: boolean }) => {
     const span = spans.get(event.id) ?? spanFor(event);
-    if (!event.is_permanent && isPastSpan(span, today)) return false;
+    if (!event.is_permanent && isPastSpan(span, new Date(nowMs))) return false;
     if (query && !`${event.title} ${event.location} ${event.city}`.toLowerCase().includes(query)) return false;
     if (criteria.city !== 'Toutes les villes' && cityName(cityKey(event)) !== criteria.city && (event.city || '') !== criteria.city) return false;
     const weekend = weekendBounds(today);
@@ -162,13 +163,13 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
 
   const visible = useMemo(() => {
     return catalog.filter((event) => matches(event, { ...filters, kind, band, when }));
-  }, [catalog, spans, filters, query, kinds, concertIds, today, kind, band, when]);
+  }, [catalog, spans, filters, query, kinds, concertIds, today, nowMs, kind, band, when]);
 
-  const groups = groupAgenda(visible, spans, today);
+  const groups = groupAgenda(visible, spans, today, new Date(nowMs));
   const activeDays = new Set(visible.flatMap((event) => (spans.get(event.id) ?? spanFor(event)).dates));
   const counts = HOME_CITIES.filter((city) => city !== 'Toutes les villes').map((city) => ({
     city,
-    n: catalog.filter((event) => !isPastSpan(spans.get(event.id) ?? spanFor(event), today) && (cityName(cityKey(event)) === city || event.city === city)).length,
+    n: catalog.filter((event) => !isPastSpan(spans.get(event.id) ?? spanFor(event), new Date(nowMs)) && (cityName(cityKey(event)) === city || event.city === city)).length,
   }));
   const month = today.slice(0, 7);
 

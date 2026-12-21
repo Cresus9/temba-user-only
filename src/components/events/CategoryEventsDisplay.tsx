@@ -9,6 +9,7 @@ import { sortEventsForDisplay } from '../../utils/eventGeo';
 import { useEvents } from '../../context/EventContext';
 import { categoryPublicPath } from '../../data/categoryLandings';
 import { categoryLabelFr } from '../../utils/labels';
+import { isPastSpan, spanFor } from '../../utils/eventDisplay';
 
 interface CategoryEventsDisplayProps {
   searchQuery?: string;
@@ -325,7 +326,7 @@ function CategorySection({ section }: CategorySectionProps) {
           style={{ scrollSnapType: 'x mandatory' }}
         >
           {events.map((event) => {
-            const isPast = event.date < new Date().toISOString().split('T')[0];
+            const isPast = !event.is_permanent && isPastSpan(spanFor(event));
             return (
               <div
                 key={event.id}

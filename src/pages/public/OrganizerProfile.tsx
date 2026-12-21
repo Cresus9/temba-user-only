@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
 import { formatCurrency, parseLocalDate } from '../../utils/formatters';
+import { isWithinListingWindow } from '../../utils/eventDisplay';
 import { countryFlag, shortPlace } from '../../utils/eventGeo';
 import OptimizedImage from '../../components/common/Image';
 import PageSEO from '../../components/SEO/PageSEO';
@@ -154,17 +155,10 @@ export default function OrganizerProfile() {
   };
 
   const now = new Date();
-  now.setHours(0, 0, 0, 0);
 
-  const upcomingEvents = events.filter(e => {
-    const [y, m, d] = e.date.split('T')[0].split('-').map(Number);
-    return new Date(y, m - 1, d) >= now;
-  });
+  const upcomingEvents = events.filter(e => isWithinListingWindow(e.date, now, e.time, null));
 
-  const pastEvents = events.filter(e => {
-    const [y, m, d] = e.date.split('T')[0].split('-').map(Number);
-    return new Date(y, m - 1, d) < now;
-  }).reverse();
+  const pastEvents = events.filter(e => !isWithinListingWindow(e.date, now, e.time, null)).reverse();
 
   const shownEvents = tab === 'upcoming' ? upcomingEvents : pastEvents;
 

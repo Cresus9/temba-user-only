@@ -13,39 +13,39 @@ import {
 
 const DAY_SHORT = ['Dim.', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.'];
 
-function stillListed(event: Event, spans: Map<string, ScheduleSpan>, today: string): boolean {
+function stillListed(event: Event, spans: Map<string, ScheduleSpan>, now: Date | string = new Date()): boolean {
   if (event.is_permanent) return true;
-  return !isPastSpan(spans.get(event.id) ?? spanFor(event), today);
+  return !isPastSpan(spans.get(event.id) ?? spanFor(event), now);
 }
 
-/** À la une: currently featured, non-permanent, still upcoming. No unfeatured fallback. */
+/** À la une: currently featured, non-permanent, still listed (including the 12h grace window). */
 export function onlyFeaturedEvents(
   events: Event[],
   spans: Map<string, ScheduleSpan>,
-  today = calendarDayInZone(),
+  now: Date | string = new Date(),
 ): Event[] {
   return events.filter((event) => {
     if (event.featured !== true || event.is_permanent) return false;
-    return stillListed(event, spans, today);
+    return stillListed(event, spans, now);
   });
 }
 
 /**
  * Homepage “À la une” hero.
  * `running` covers multi-day events whose primary `events.date` is already past
- * while a later active `event_dates` day is still today (get-events drops those).
+ * while a later active `event_dates` day is still inside the 12h listing window.
  */
 export function selectHomeHeroEvents(
   events: Event[],
   running: Event[],
   permanent: Event[],
   spans: Map<string, ScheduleSpan>,
-  today = calendarDayInZone(),
+  now: Date | string = new Date(),
   limit = 2,
 ): Event[] {
   const pool = dedupeEvents([...events, ...running, ...permanent]);
-  const flagged = pool.filter((event) => event.featured && stillListed(event, spans, today));
-  const list = (flagged.length ? flagged : pool.filter((event) => event.image_url && stillListed(event, spans, today))).slice(0, limit);
+  const flagged = pool.filter((event) => event.featured && stillListed(event, spans, now));
+  const list = (flagged.length ? flagged : pool.filter((event) => event.image_url && stillListed(event, spans, now))).slice(0, limit);
   return list.sort((a, b) => {
     if (Boolean(a.is_permanent) !== Boolean(b.is_permanent)) return a.is_permanent ? 1 : -1;
     return String(a.date || '').localeCompare(String(b.date || ''));

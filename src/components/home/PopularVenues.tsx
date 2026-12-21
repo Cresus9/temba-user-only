@@ -4,6 +4,7 @@ import { MapPin, Calendar, ArrowRight, Ticket } from 'lucide-react';
 import { Event } from '../../types/event';
 import { useEvents } from '../../context/EventContext';
 import { shortPlace } from '../../utils/eventGeo';
+import { isPastSpan, spanFor } from '../../utils/eventDisplay';
 
 interface VenueData {
   name: string;
@@ -18,13 +19,12 @@ function normalizeLocation(location: string): string {
 
 export default function PopularVenues() {
   const { events: allEvents, loading } = useEvents();
-  const today = new Date().toISOString().split('T')[0];
-
   // Derive venues from EventContext data — zero extra Supabase calls
   const venues = useMemo(() => {
+    const now = new Date();
     const locationMap = new Map<string, Event[]>();
     allEvents
-      .filter(e => e.date >= today)
+      .filter(e => e.is_permanent || !isPastSpan(spanFor(e), now))
       .forEach(event => {
         if (event.location) {
           const key = shortPlace(event.location, event.city).venue || normalizeLocation(event.location);
@@ -37,7 +37,7 @@ export default function PopularVenues() {
       .map(([name, evs]) => ({ name, eventCount: evs.length, nextEvent: evs[0] || null }))
       .sort((a, b) => b.eventCount - a.eventCount)
       .slice(0, 6);
-  }, [allEvents, today]);
+  }, [allEvents]);
 
   if (loading) {
     return (

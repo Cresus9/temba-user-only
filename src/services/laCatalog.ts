@@ -1,7 +1,7 @@
 import type { Event, TicketType } from '../types/event';
 import { supabase } from '../lib/supabase-client';
 import { calendarDayInZone } from '../utils/formatters';
-import { spanFor, type ScheduleSpan, ymd } from '../utils/eventDisplay';
+import { isPastSpan, spanFromDateRows, type ScheduleDateRow, type ScheduleSpan, ymd } from '../utils/eventDisplay';
 import {
   addressIfDistinct,
   canonicalCity,
@@ -113,18 +113,23 @@ function chunk<T>(items: T[], size: number) {
 }
 
 async function loadDates(ids: string[]) {
-  const rows: { event_id: string; date: string }[] = [];
+  const rows: (ScheduleDateRow & { event_id: string })[] = [];
   for (const part of chunk(ids, 80)) {
-    const { data, error } = await supabase.from('event_dates').select('event_id, date').in('event_id', part);
-    if (error) break;
-    rows.push(...((data ?? []) as { event_id: string; date: string }[]));
+    const full = await supabase.from('event_dates').select('event_id, date, start_time, end_time, status').in('event_id', part);
+    if (!full.error) {
+      rows.push(...((full.data ?? []) as (ScheduleDateRow & { event_id: string })[]));
+      continue;
+    }
+    const basic = await supabase.from('event_dates').select('event_id, date').in('event_id', part);
+    if (basic.error) break;
+    rows.push(...((basic.data ?? []) as (ScheduleDateRow & { event_id: string })[]));
   }
-  const byEvent = new Map<string, string[]>();
+  const byEvent = new Map<string, ScheduleDateRow[]>();
   rows.forEach((row) => {
     const day = ymd(row.date);
     if (!day) return;
     const list = byEvent.get(row.event_id) ?? [];
-    list.push(day);
+    list.push(row);
     byEvent.set(row.event_id, list);
   });
   return byEvent;
@@ -197,6 +202,7 @@ async function fetchEvents(): Promise<EventRow[]> {
 
 export async function loadCatalog(): Promise<Catalog> {
   const today = calendarDayInZone();
+  const now = new Date();
   const [venuesRes, artistsRes, linksRes, events] = await Promise.all([
     supabase.from('venues').select('id, name, slug, city, country_code, address'),
     supabase.from('artists').select('id, name, slug, genre, photo_url, city, country_code, bio, verified, social_links').order('name'),
@@ -245,9 +251,9 @@ export async function loadCatalog(): Promise<Catalog> {
       ? cleanVenueName(venue.name, city)
       : cleanVenueName(row.location || row.city || 'Lieu', city);
     const event = toEvent(row, venueName, city);
-    const span = spanFor(event, dates.get(row.id)?.length ? { dates: dates.get(row.id) || [], min: '', max: '' } : null);
+    const span = spanFromDateRows(event, dates.get(row.id));
     const permanent = Boolean(row.is_permanent);
-    const upcoming = permanent || Boolean(span.max && span.max >= today);
+    const upcoming = permanent || !isPastSpan(span, now);
     const show: CatalogShow = { event, span, venueName, city, upcoming, permanent };
     eventMeta.set(row.id, { show, venueId: row.venue_id || null });
     if (!venue || isCityOnlyVenue(venue.name)) continue;

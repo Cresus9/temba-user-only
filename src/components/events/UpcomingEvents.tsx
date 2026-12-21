@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, ArrowRight } from 'lucide-react';
 import { Event } from '../../types/event';
-import { calendarDayInZone } from '../../utils/formatters';
+import { isPastSpan, spanFor } from '../../utils/eventDisplay';
 import { eventPricePresentation } from '../../utils/labels';
 import { eventLocationLabel, sortEventsByCountryPriority } from '../../utils/eventGeo';
 import { eventPublicPath } from '../../utils/eventPath';
@@ -19,11 +19,10 @@ interface UpcomingEventsProps {
 export default function UpcomingEvents({ limit = 6, category, countryFilter = '' }: UpcomingEventsProps) {
   const { events: allEvents, activeCountry, loading } = useEvents();
   const effectiveCountry = countryFilter || activeCountry || '';
-  const today = calendarDayInZone();
-
   // Derive upcoming events from EventContext — zero extra Supabase calls
   const events = useMemo(() => {
-    let pool = allEvents.filter(e => e.date >= today);
+    const now = new Date();
+    let pool = allEvents.filter(e => e.is_permanent || !isPastSpan(spanFor(e), now));
 
     if (category) {
       pool = pool.filter(event => {
@@ -37,7 +36,7 @@ export default function UpcomingEvents({ limit = 6, category, countryFilter = ''
     }
 
     return sortEventsByCountryPriority(pool, effectiveCountry).slice(0, limit);
-  }, [allEvents, today, category, effectiveCountry, limit]);
+  }, [allEvents, category, effectiveCountry, limit]);
 
   const sectionTitle = category ? `${category} à venir` : 'Événements à venir';
 

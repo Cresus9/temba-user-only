@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
-import { localTodayYmd, parseLocalDate } from '../../utils/formatters';
+import { parseLocalDate } from '../../utils/formatters';
+import { isPastSpan, spanFor } from '../../utils/eventDisplay';
 import { eventPublicPath } from '../../utils/eventPath';
 import { FadeUp } from '../common/Motion';
 import { useEvents } from '../../context/EventContext';
@@ -29,10 +30,10 @@ export default function ArtistsHighlight() {
   const [loading, setLoading] = useState(true);
 
   const upcomingById = useMemo(() => {
-    const today = localTodayYmd();
+    const now = new Date();
     const map = new Map<string, Event>();
     for (const e of events) {
-      if (e.is_permanent || !e.date || e.date < today) continue;
+      if (e.is_permanent || !e.date || isPastSpan(spanFor(e), now)) continue;
       map.set(e.id, e);
     }
     return map;

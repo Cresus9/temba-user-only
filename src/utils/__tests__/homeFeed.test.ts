@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../../types/event';
-import { categoryKind, spanFor } from '../eventDisplay';
+import { categoryKind, ouagaInstant, spanFor } from '../eventDisplay';
 import {
   isSaleSoon,
   newestFirst,
@@ -52,19 +52,21 @@ describe('onlyFeaturedEvents', () => {
       [permanent.id, spanFor(permanent)],
       [past.id, spanFor(past)],
     ]);
-    expect(onlyFeaturedEvents([featured, ordinary, permanent, past], spans, '2026-12-03').map((row) => row.id)).toEqual(['a']);
+    expect(onlyFeaturedEvents([featured, ordinary, permanent, past], spans, ouagaInstant('2026-12-03', 12, 0)).map((row) => row.id)).toEqual(['a']);
   });
 
   it('keeps a featured single-day event on its event day', () => {
     const featured = event({ id: 'today', featured: true, date: '2026-12-20' });
     const spans = new Map([[featured.id, spanFor(featured)]]);
-    expect(onlyFeaturedEvents([featured], spans, '2026-12-20').map((row) => row.id)).toEqual(['today']);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-20', 23, 59)).map((row) => row.id)).toEqual(['today']);
   });
 
-  it('drops a featured single-day event the day after it ends', () => {
-    const featured = event({ id: 'yesterday', featured: true, date: '2026-12-19' });
+  it('keeps a featured event through 11:59 the next day and drops it at 12:01', () => {
+    const featured = event({ id: 'yesterday', featured: true, date: '2026-12-20' });
     const spans = new Map([[featured.id, spanFor(featured)]]);
-    expect(onlyFeaturedEvents([featured], spans, '2026-12-20')).toEqual([]);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 0, 5)).map((row) => row.id)).toEqual(['yesterday']);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 11, 59)).map((row) => row.id)).toEqual(['yesterday']);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 12, 1))).toEqual([]);
   });
 });
 
@@ -88,10 +90,10 @@ describe('selectHomeHeroEvents', () => {
       [zone1.id, spanFor(zone1, { dates: ['2026-12-19', '2026-12-20'], min: '', max: '' })],
       [bobo.id, spanFor(bobo, { dates: ['2026-12-26', '2026-12-27'], min: '', max: '' })],
     ]);
-    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, '2026-12-20').map((row) => row.id)).toEqual(['zone1', 'bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-20', 21, 0)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
   });
 
-  it('drops the multi-day featured event the day after its final date', () => {
+  it('keeps the multi-day featured event on the hero during the 12h window after its final date', () => {
     const zone1 = event({
       id: 'zone1',
       featured: true,
@@ -108,13 +110,15 @@ describe('selectHomeHeroEvents', () => {
       [zone1.id, spanFor(zone1, { dates: ['2026-12-19', '2026-12-20'], min: '', max: '' })],
       [bobo.id, spanFor(bobo)],
     ]);
-    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, '2026-12-21').map((row) => row.id)).toEqual(['bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 0, 5)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 11, 59)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 12, 1)).map((row) => row.id)).toEqual(['bobo']);
   });
 
   it('keeps a featured single-day event on the hero on its event day', () => {
     const featured = event({ id: 'today', featured: true, date: '2026-12-20', image_url: 'https://example.com/today.jpg' });
     const spans = new Map([[featured.id, spanFor(featured)]]);
-    expect(selectHomeHeroEvents([featured], [], [], spans, '2026-12-20').map((row) => row.id)).toEqual(['today']);
+    expect(selectHomeHeroEvents([featured], [], [], spans, ouagaInstant('2026-12-20', 23, 59)).map((row) => row.id)).toEqual(['today']);
   });
 });
 

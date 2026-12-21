@@ -16,7 +16,7 @@ import { supabase } from '../lib/supabase-client';
 import { useAuth } from '../context/AuthContext';
 import { useEvents } from '../context/EventContext';
 import { displayVenue, mapsSearchUrl, shortPlace } from '../utils/eventGeo';
-import { formatCalendarDate } from '../utils/formatters';
+import { formatCalendarDate, formatEventTime } from '../utils/formatters';
 import { queryCache, TTL } from '../utils/queryCache';
 import toast from 'react-hot-toast';
 import { Event } from '../types/event';
@@ -37,8 +37,7 @@ import DisplayCard from '../components/events/DisplayCard';
 import AppBand from '../components/design/AppBand';
 import OpenInAppBanner from '../components/events/OpenInAppBanner';
 import { useEventSchedule } from '../hooks/useEventSchedule';
-import { calendarDayInZone, formatEventTime } from '../utils/formatters';
-import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, spanFor } from '../utils/eventDisplay';
+import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, spanFor, spanFromDateRows } from '../utils/eventDisplay';
 import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { isMetaInAppBrowser } from '../utils/inAppBrowser';
@@ -507,7 +506,7 @@ export default function EventDetails() {
   const tz = 'Africa/Ouagadougou';
   const place = displayVenue(event.location, event.city || venue?.city);
   const mode = ticketMode(event, eventDates);
-  const span = spanFor(event, eventDates.length ? { dates: eventDates.map((row) => row.date), min: '', max: '' } : null);
+  const span = spanFromDateRows(event, eventDates);
   const badges = eventBadges(event, span);
   const kind = kinds.get(event.id);
   const ticketsPending = event.ticket_types === undefined;
@@ -558,7 +557,7 @@ export default function EventDetails() {
     .filter((item) => item.id !== event.id && !sameShow(item.title))
     .filter((item) => cityKey(item) === cityKey(event))
     .filter((item) => !kind || kinds.get(item.id) === kind || kind === 'other')
-    .filter((item) => item.is_permanent || !isPastSpan(spanFor(item), calendarDayInZone(tz)))
+    .filter((item) => item.is_permanent || !isPastSpan(spanFor(item)))
     .slice(0, 8);
   const maps = mapsSearchUrl([place.venue, place.city].filter(Boolean).join(' '));
 

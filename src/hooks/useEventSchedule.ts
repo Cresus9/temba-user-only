@@ -2,7 +2,40 @@ import { useEffect, useRef, useState } from 'react';
 import type { Event } from '../types/event';
 import { supabase } from '../lib/supabase-client';
 import { calendarDayInZone } from '../utils/formatters';
-import { addDays, categoryKind, isActiveEventDate, spanFor, type CategoryKind, type ScheduleSpan } from '../utils/eventDisplay';
+import {
+  addDays,
+  categoryKind,
+  isActiveEventDate,
+  isPastSpan,
+  spanFor,
+  spanFromDateRows,
+  type CategoryKind,
+  type ScheduleDateRow,
+  type ScheduleSpan,
+} from '../utils/eventDisplay';
+
+type DateRow = ScheduleDateRow & { event_id: string };
+
+async function loadDateRows(ids: string[]): Promise<DateRow[]> {
+  if (!ids.length) return [];
+  const full = await supabase.from('event_dates').select('event_id, date, status, start_time, end_time').in('event_id', ids);
+  if (!full.error) return (full.data ?? []) as DateRow[];
+  const basic = await supabase.from('event_dates').select('event_id, date, status').in('event_id', ids);
+  return (basic.data ?? []) as DateRow[];
+}
+
+function groupActiveRows(rows: DateRow[]): Map<string, ScheduleDateRow[]> {
+  const byEvent = new Map<string, ScheduleDateRow[]>();
+  rows.forEach((row) => {
+    if (!isActiveEventDate(row.status)) return;
+    const day = String(row.date || '').split('T')[0];
+    if (!day) return;
+    const list = byEvent.get(row.event_id) ?? [];
+    list.push(row);
+    byEvent.set(row.event_id, list);
+  });
+  return byEvent;
+}
 
 export function useEventSchedule(events: Event[]) {
   const [spans, setSpans] = useState<Map<string, ScheduleSpan>>(new Map());
@@ -27,52 +60,39 @@ export function useEventSchedule(events: Event[]) {
       const chunks: string[][] = [];
       for (let i = 0; i < idList.length; i += 80) chunks.push(idList.slice(i, i + 80));
 
-      const dateRows: { event_id: string; date: string; status?: string | null }[] = [];
+      const dateRows: DateRow[] = [];
       for (const chunk of chunks) {
-        const { data, error } = await supabase.from('event_dates').select('event_id, date, status').in('event_id', chunk);
-        if (error) break;
-        dateRows.push(...((data ?? []) as { event_id: string; date: string; status?: string | null }[]));
+        dateRows.push(...await loadDateRows(chunk));
       }
 
-      const byEvent = new Map<string, string[]>();
-      dateRows.forEach((row) => {
-        if (!isActiveEventDate(row.status)) return;
-        const day = String(row.date || '').split('T')[0];
-        if (!day) return;
-        const list = byEvent.get(row.event_id) ?? [];
-        list.push(day);
-        byEvent.set(row.event_id, list);
-      });
-
+      const byEvent = groupActiveRows(dateRows);
       const nextSpans = new Map<string, ScheduleSpan>();
       current.forEach((event) => {
-        const dates = byEvent.get(event.id) ?? [];
-        nextSpans.set(event.id, spanFor(event, dates.length ? { dates, min: '', max: '' } : null));
+        nextSpans.set(event.id, spanFromDateRows(event, byEvent.get(event.id)));
       });
 
+      const today = calendarDayInZone();
+      const now = new Date();
+      // Yesterday (and the day before, for overnight ends) stay in play through the 12h window.
+      const lookback = addDays(today, -21);
       const kindMap = new Map<string, CategoryKind>();
       const concerts = new Set<string>();
       const [{ data: relations, error: relError }, { data: categories, error: catError }, { data: alwaysOn }, { data: started }] = await Promise.all([
         supabase.from('event_category_relations').select('event_id, category_id'),
         supabase.from('categories').select('id, name'),
         supabase.from('events').select('id, title, slug, image_url, city, location, date, time, price, currency, is_permanent, attraction_type, featured, status').eq('status', 'PUBLISHED').eq('is_permanent', true),
-        supabase.from('events').select('id, title, slug, image_url, city, location, date, time, price, currency, is_permanent, attraction_type, featured, status').eq('status', 'PUBLISHED').gte('date', addDays(calendarDayInZone(), -21)).lt('date', calendarDayInZone()),
+        supabase.from('events').select('id, title, slug, image_url, city, location, date, time, price, currency, is_permanent, attraction_type, featured, status').eq('status', 'PUBLISHED').gte('date', lookback).lt('date', today),
       ]);
       const extraIds = ((started ?? []) as { id: string }[]).map((event) => event.id).filter((id) => !idList.includes(id));
       if (extraIds.length) {
-        const { data: extraDates } = await supabase.from('event_dates').select('event_id, date, status').in('event_id', extraIds);
-        (extraDates ?? []).forEach((row: { event_id: string; date: string; status?: string | null }) => {
-          if (!isActiveEventDate(row.status)) return;
-          const day = String(row.date || '').split('T')[0];
-          if (!day) return;
-          const list = byEvent.get(row.event_id) ?? [];
-          list.push(day);
-          byEvent.set(row.event_id, list);
+        const extraRows = await loadDateRows(extraIds);
+        groupActiveRows(extraRows).forEach((rows, eventId) => {
+          const list = byEvent.get(eventId) ?? [];
+          byEvent.set(eventId, [...list, ...rows]);
         });
         (started ?? []).forEach((event) => {
           const row = event as Event;
-          const dates = byEvent.get(row.id) ?? [];
-          nextSpans.set(row.id, spanFor(row, dates.length ? { dates, min: '', max: '' } : null));
+          nextSpans.set(row.id, spanFromDateRows(row, byEvent.get(row.id)));
         });
       }
 
@@ -88,12 +108,17 @@ export function useEventSchedule(events: Event[]) {
         });
       }
 
+      const stillRunning = ((started ?? []) as Event[]).filter((event) => {
+        const span = nextSpans.get(event.id) ?? spanFor(event);
+        return event.is_permanent || !isPastSpan(span, now);
+      });
+
       if (!cancel) {
         setSpans(nextSpans);
         setKinds(kindMap);
         setConcertIds(concerts);
         setPermanent((alwaysOn ?? []) as Event[]);
-        setRunning((started ?? []) as Event[]);
+        setRunning(stillRunning);
         setReady(true);
       }
     })();

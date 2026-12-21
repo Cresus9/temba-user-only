@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { MapPin, ArrowRight, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Event } from '../../types/event';
 import { eventLocationLabel, sortEventsByCountryPriority } from '../../utils/eventGeo';
-import { formatCalendarDate, calendarDayInZone } from '../../utils/formatters';
+import { formatCalendarDate } from '../../utils/formatters';
+import { isPastSpan, spanFor } from '../../utils/eventDisplay';
 import { eventPricePresentation } from '../../utils/labels';
 import { eventPublicPath } from '../../utils/eventPath';
 import { useEvents } from '../../context/EventContext';
@@ -17,15 +18,14 @@ export default function FeaturedEvents({ countryFilter = '' }: FeaturedEventsPro
   const { featuredEvents: allFeatured, activeCountry, loading } = useEvents();
   const effectiveCountry = countryFilter || activeCountry || '';
 
-  const today = calendarDayInZone();
-
   // Derive from EventContext — zero extra Supabase calls
   const featuredEvents = useMemo(() => {
-    const upcoming = allFeatured.filter(e => e.date >= today);
+    const now = new Date();
+    const upcoming = allFeatured.filter(e => e.is_permanent || !isPastSpan(spanFor(e), now));
     const sorted = sortEventsByCountryPriority(upcoming, effectiveCountry)
       .sort((a, b) => (b.tickets_sold ?? 0) - (a.tickets_sold ?? 0));
     return sorted.slice(0, 4);
-  }, [allFeatured, effectiveCountry, today]);
+  }, [allFeatured, effectiveCountry]);
 
   const SectionHeader = () => (
     <div className="mb-5">
