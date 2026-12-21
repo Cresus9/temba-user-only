@@ -533,7 +533,7 @@ export default function EventDetails() {
     .map((row) => ({ id: row.id, date: row.date, start_time: row.start_time, end_time: row.end_time }));
   const visibleDates = cinemaUpcoming.length ? cinemaUpcoming : upcomingSlots(eventDates);
   const scheduleDates = visibleDates.length ? visibleDates : eventDates;
-  const daySpan = eventDaySpan(event as any, scheduleDates);
+  const daySpan = eventDaySpan({ date: event.date }, scheduleDates);
   const when = event.is_permanent
     ? 'Ouvert tous les jours'
     : daySpan.first && daySpan.last && daySpan.first !== daySpan.last
