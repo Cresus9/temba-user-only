@@ -9,6 +9,7 @@ import { calendarDayInZone, formatCalendarDate, isPlaceholderEmail } from '../ut
 import { formatPhoneForDisplay } from '../utils/phoneValidation';
 import toast from 'react-hot-toast';
 import type { DashboardStats } from '../services/userService';
+import { isSessionExpiredError } from '../lib/sessionLifecycle';
 import EnhancedFestivalTicket from '../components/tickets/EnhancedFestivalTicket';
 import PageSEO from '../components/SEO/PageSEO';
 import AccountShell from '../components/account/AccountShell';
@@ -40,7 +41,7 @@ export default function Dashboard() {
     load()
       .catch((error) => {
         console.error('Erreur lors du chargement des données du tableau de bord:', error);
-        if (alive) toast.error('Échec du chargement des données du tableau de bord');
+        if (alive && !isSessionExpiredError(error)) toast.error('Échec du chargement des données du tableau de bord');
       })
       .finally(() => {
         if (alive) setLoading(false);

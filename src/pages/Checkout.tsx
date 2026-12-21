@@ -20,6 +20,7 @@ import { formatCheckoutPrice } from '../utils/formatters';
 import { distinctDateIds, sanitizeAllocations, type LineAllocation } from '../utils/lineAllocations';
 import { fetchSeancePrices, rememberOrderSeance, ticketSeances, type TicketSeance } from '../services/cinemaService';
 import { withSeancePrices } from '../utils/cinema';
+import SessionExpiredBanner from '../components/auth/SessionExpiredBanner';
 
 interface CheckoutState {
   tickets: { [key: string]: number };
@@ -97,7 +98,7 @@ export default function Checkout() {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const { events } = useEvents();
   const [addonSelections, setAddonSelections] = useState<AddonSelection>({});
   const [foodSelections,  setFoodSelections]  = useState<FoodSelection>({});
@@ -313,6 +314,14 @@ export default function Checkout() {
     </div>
   );
 
+  if (authLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center" aria-busy="true">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F4F5FA]">
       <RecordStartedCheckout
@@ -355,6 +364,7 @@ export default function Checkout() {
             Retour aux billets
           </Link>
           <h1 className="hidden font-display text-[32px] font-bold tracking-tight md:block">Paiement</h1>
+          <SessionExpiredBanner guestCheckout />
 
           {/* ── Extras section ──
                For permanent attractions: selectors were already shown in the

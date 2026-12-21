@@ -59,8 +59,10 @@ export default function Login() {
   const location = useLocation();
 
   const state = location.state as any;
+  const redirectParam = new URLSearchParams(location.search).get('redirect');
   const from =
     state?.redirectTo ||
+    redirectParam ||
     (typeof state?.from === 'string' ? state.from : state?.from?.pathname) ||
     '/dashboard';
   const prefilledEmail = state?.email || '';

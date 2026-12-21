@@ -4,6 +4,8 @@ import { resolveGuestName, getGuestTicketsByToken, resolveGuestEmail } from './g
 import { orderDateFields, sumAllocations, type LineAllocation } from '../utils/lineAllocations';
 import { resolveEventRef } from '../lib/attribution/eventRef';
 import { attributionCheckoutPayload } from '../utils/referralStorage';
+import { withAppAuthRetry } from '../lib/sessionAuth';
+import { SessionExpiredError } from '../lib/sessionLifecycle';
 
 export interface CreateOrderInput {
   eventId: string;
@@ -29,7 +31,7 @@ async function insertOrderRow(row: Record<string, unknown>) {
   const eventId = typeof row.event_id === 'string' ? row.event_id : '';
   const attribution = eventId ? attributionCheckoutPayload(await resolveEventRef(eventId)) : {};
   const payload = { ...row, ...attribution };
-  const first = await supabase.from('orders').insert(payload).select().single();
+  const first = await withAppAuthRetry(() => supabase.from('orders').insert(payload).select().single());
   if (first.error && Object.keys(attribution).length && /attribution_/i.test(first.error.message || '')) {
     if (attribution.attribution_code) {
       const second = await supabase
@@ -59,8 +61,13 @@ function checkAllocations(ticketQuantities: { [key: string]: number }, lines: Li
 class OrderService {
   async createOrder(input: CreateOrderInput) {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Non authentifié');
+      const userResult = await withAppAuthRetry(async () => {
+        const { data, error } = await supabase.auth.getUser();
+        return { data: data.user, error };
+      });
+      if (userResult.error) throw userResult.error;
+      const user = userResult.data;
+      if (!user) throw new SessionExpiredError();
 
       // Validate input
       if (!input.eventId) throw new Error('ID d\'événement requis');
@@ -155,6 +162,7 @@ class OrderService {
       };
     } catch (error: any) {
       console.error('Erreur de création de commande:', error);
+      if (error?.code === 'SESSION_EXPIRED' || error?.name === 'SessionExpiredError') throw error;
       throw new Error(error.message || 'Échec de la création de la commande');
     }
   }
@@ -171,8 +179,13 @@ class OrderService {
     idempotencyKey?: string;
   }): Promise<{ success: boolean; orderId?: string; firstTicketId?: string; error?: string }> {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Non authentifié');
+      const userResult = await withAppAuthRetry(async () => {
+        const { data, error: userError } = await supabase.auth.getUser();
+        return { data: data.user, error: userError };
+      });
+      if (userResult.error) throw userResult.error;
+      const user = userResult.data;
+      if (!user) throw new SessionExpiredError();
 
       if (!input.eventId) throw new Error('ID d\'événement requis');
       if (!input.ticketQuantities || Object.keys(input.ticketQuantities).length === 0) {

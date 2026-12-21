@@ -12,6 +12,8 @@ import toast from 'react-hot-toast';
 import PosterTile from '../account/PosterTile';
 import FullscreenBackdrop from '../account/FullscreenBackdrop';
 import { ticketSeances, type TicketSeance } from '../../services/cinemaService';
+import { withAppAuthRetry } from '../../lib/sessionAuth';
+import { friendlyAuthMessage, isSessionExpiredError } from '../../lib/sessionLifecycle';
 
 interface MyTicket {
   id: string;
@@ -71,7 +73,7 @@ export default function MyTickets() {
 
       // Step 1: Get all valid tickets owned by the user
       // First, let's get all tickets without the event status filter to debug
-      const { data: allTicketsRaw, error: rawError } = await supabase
+      const { data: allTicketsRaw, error: rawError } = await withAppAuthRetry(() => supabase
         .from('tickets')
         .select(`
           id,
@@ -113,7 +115,7 @@ export default function MyTickets() {
         .eq('user_id', user.id)
         .eq('status', 'VALID')  // All tickets should use VALID status for consistency
         .is('scanned_at', null)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
 
       if (rawError) {
         console.error('Error fetching tickets (raw):', rawError);
@@ -221,7 +223,9 @@ export default function MyTickets() {
       setTicketOwnership(ownershipMap);
     } catch (error) {
       console.error('Error fetching my tickets:', error);
-      toast.error('Erreur lors du chargement de vos billets');
+      if (!isSessionExpiredError(error)) {
+        toast.error(friendlyAuthMessage(error, 'Erreur lors du chargement de vos billets'));
+      }
     } finally {
       setLoading(false);
     }

@@ -42,6 +42,7 @@ import { formatShowtime, formatShowtimeList, groupSlotsByDay, hasMultipleShowtim
 import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { isMetaInAppBrowser } from '../utils/inAppBrowser';
+import SessionExpiredBanner from '../components/auth/SessionExpiredBanner';
 
 interface EventDate {
   id: string;
@@ -679,6 +680,10 @@ export default function EventDetails() {
       </section>
 
       {!metaInApp && <OpenInAppBanner />}
+
+      <div className="px-5 pt-4 min-[1280px]:px-16 min-[1440px]:px-20">
+        <SessionExpiredBanner guestCheckout />
+      </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 px-5 pt-6 max-md:pt-4 min-[1280px]:grid-cols-[minmax(0,1fr)_380px] min-[1280px]:px-16 min-[1440px]:grid-cols-[minmax(0,1fr)_400px] min-[1440px]:px-20">
         <div className="order-2 min-w-0 space-y-10 min-[1280px]:order-1">

@@ -9,6 +9,8 @@ import TransferTicketModal from '../tickets/TransferTicketModal';
 import { formatCurrency } from '../../utils/formatters';
 import { shortPlace } from '../../utils/eventGeo';
 import toast from 'react-hot-toast';
+import { withAppAuthRetry } from '../../lib/sessionAuth';
+import { friendlyAuthMessage, isSessionExpiredError } from '../../lib/sessionLifecycle';
 
 interface Booking {
   id: string;
@@ -60,7 +62,7 @@ export default function BookingHistory() {
       setLoading(true);
       
       // Get all orders for the user
-      const { data: orders, error: ordersError } = await supabase
+      const { data: orders, error: ordersError } = await withAppAuthRetry(() => supabase
         .from('orders')
         .select(`
           id,
@@ -91,7 +93,7 @@ export default function BookingHistory() {
         `)
         .eq('user_id', user.id)
         .eq('visible_in_history', true)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
 
       if (ordersError) throw ordersError;
 
@@ -148,7 +150,9 @@ export default function BookingHistory() {
       setBookings(formattedBookings);
     } catch (error) {
       console.error('Erreur lors du chargement des réservations:', error);
-      toast.error('Échec du chargement de l\'historique des réservations');
+      if (!isSessionExpiredError(error)) {
+        toast.error(friendlyAuthMessage(error, 'Échec du chargement de l\'historique des réservations'));
+      }
     } finally {
       setLoading(false);
     }

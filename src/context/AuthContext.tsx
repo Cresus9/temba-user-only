@@ -8,12 +8,22 @@ import { referralService } from '../services/referralService';
 import { creditService } from '../services/creditService';
 import { normalizePhone } from '../utils/phoneValidation';
 import toast from 'react-hot-toast';
+import { validateAppSession, withAppAuthRetry } from '../lib/sessionAuth';
+import {
+  clearSessionExpiredFlag,
+  createThrottledValidator,
+  isAuthRecoveryError,
+  isSessionExpiredError,
+  onSessionExpired,
+  readSessionExpiredFlag,
+} from '../lib/sessionLifecycle';
 
 interface AuthState {
   user: User | null;
   profile: any | null;
   isAuthenticated: boolean;
   loading: boolean;
+  sessionExpired: boolean;
   pendingTransfers: any[];
   login: (email: string, password: string) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
@@ -64,41 +74,104 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(() => readSessionExpiredFlag());
   const [pendingTransfers, setPendingTransfers] = useState<any[]>([]);
   const lastCheckRef = useRef<string | null>(null); // Track last check to prevent duplicate calls
   const checkingRef = useRef(false); // Prevent concurrent calls
+  const sessionExpiredRef = useRef(sessionExpired);
+  sessionExpiredRef.current = sessionExpired;
+
+  const applyAnonymous = useCallback((expired: boolean) => {
+    linkPushIdentity(null);
+    setUser(null);
+    setProfile(null);
+    setPendingTransfers([]);
+    setSessionExpired(expired);
+    setLoading(false);
+  }, []);
+
+  const applySessionUser = useCallback((nextUser: User) => {
+    clearSessionExpiredFlag();
+    setSessionExpired(false);
+    linkPushIdentity(nextUser.id);
+    setUser(nextUser);
+    loadProfile(nextUser.id);
+  }, []);
 
   useEffect(() => {
-    // Check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    let cancelled = false;
+
+    const applyValidation = async (force: boolean) => {
+      const result = await throttledValidate(force);
+      if (cancelled || result.status === 'skipped') return result;
+      if (result.status === 'expired') {
+        applyAnonymous(true);
+      } else if (result.status === 'valid' && result.session?.user) {
+        applySessionUser(result.session.user as User);
+      } else if (result.status === 'anonymous') {
+        applyAnonymous(sessionExpiredRef.current);
+      }
+      return result;
+    };
+
+    const throttledValidate = createThrottledValidator(() => validateAppSession());
+
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (!session?.user) {
+        applyAnonymous(readSessionExpiredFlag());
+      } else {
+        // Keep the stored user visible while we confirm the session with Auth.
+        linkPushIdentity(session.user.id);
+        setUser(session.user);
+        const result = await applyValidation(true);
+        if (cancelled) return;
+        if (result.status === 'unknown' || result.status === 'skipped') {
+          loadProfile(session.user.id);
+        }
+      }
+    })();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') return;
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (session?.user) applySessionUser(session.user);
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        applyAnonymous(sessionExpiredRef.current || readSessionExpiredFlag());
+        return;
+      }
       linkPushIdentity(session?.user?.id ?? null);
       setUser(session?.user ?? null);
       if (session?.user) {
         loadProfile(session.user.id);
       } else {
-        setProfile(null);
-        setPendingTransfers([]);
-        setLoading(false);
+        applyAnonymous(sessionExpiredRef.current);
       }
     });
 
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      linkPushIdentity(session?.user?.id ?? null);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        loadProfile(session.user.id);
-      } else {
-        setProfile(null);
-        setPendingTransfers([]);
-        setLoading(false);
-      }
+    const unsubscribeExpired = onSessionExpired(() => {
+      applyAnonymous(true);
     });
+
+    const onReturnToTab = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      void applyValidation(false);
+    };
+
+    document.addEventListener('visibilitychange', onReturnToTab);
+    window.addEventListener('focus', onReturnToTab);
 
     return () => {
+      cancelled = true;
       subscription.unsubscribe();
+      unsubscribeExpired();
+      document.removeEventListener('visibilitychange', onReturnToTab);
+      window.removeEventListener('focus', onReturnToTab);
     };
-  }, []);
+  }, [applyAnonymous, applySessionUser]);
   
   // Check for pending transfers after user and profile are set (separate effect to avoid loops)
   useEffect(() => {
@@ -188,11 +261,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loadProfile = async (userId: string) => {
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', userId)
-        .single();
+      const { data, error } = await withAppAuthRetry(() =>
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('user_id', userId)
+          .single()
+      );
 
       if (error) throw error;
       if (data?.phone) {
@@ -208,6 +283,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(data);
     } catch (error) {
       console.error('Erreur lors du chargement du profil:', error);
+      if (isSessionExpiredError(error) || isAuthRecoveryError(error)) {
+        applyAnonymous(true);
+        return;
+      }
       toast.error('Échec du chargement du profil utilisateur');
       setProfile(null);
     } finally {
@@ -219,6 +298,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { user: authUser } = await authService.login({ email, password });
       if (!authUser) throw new Error('Échec de la connexion');
+      clearSessionExpiredFlag();
+      setSessionExpired(false);
     } catch (error: any) {
       console.error('Erreur de connexion:', error);
       throw error;
@@ -236,6 +317,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
+      clearSessionExpiredFlag();
+      setSessionExpired(false);
+      sessionExpiredRef.current = false;
       await authService.logout();
       setUser(null);
       setProfile(null);
@@ -431,6 +515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     profile,
     isAuthenticated: !!user,
     loading,
+    sessionExpired,
     pendingTransfers,
     login,
     register,

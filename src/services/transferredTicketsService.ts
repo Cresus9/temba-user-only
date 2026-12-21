@@ -1,4 +1,6 @@
 import { supabase } from '../lib/supabase-client';
+import { withAppAuthRetry } from '../lib/sessionAuth';
+import { isSessionExpiredError, SessionExpiredError } from '../lib/sessionLifecycle';
 
 export interface TransferredTicket {
   id: string;
@@ -41,13 +43,18 @@ export interface TransferredTicket {
 class TransferredTicketsService {
   async getTransferredTickets(): Promise<TransferredTicket[]> {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not authenticated');
+      const userResult = await withAppAuthRetry(async () => {
+        const { data, error: userError } = await supabase.auth.getUser();
+        return { data: data.user, error: userError };
+      });
+      if (userResult.error) throw userResult.error;
+      const user = userResult.data;
+      if (!user) throw new SessionExpiredError();
 
       console.log('Fetching transferred tickets for user:', user.id);
 
       // Step 1: Get transfers (simple query that works)
-      const { data: transfers, error } = await supabase
+      const { data: transfers, error } = await withAppAuthRetry(() => supabase
         .from('ticket_transfers')
         .select(`
           id,
@@ -64,7 +71,7 @@ class TransferredTicketsService {
         `)
         .eq('recipient_id', user.id)
         .in('status', ['COMPLETED', 'USED'])
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
 
       if (error) {
         console.error('Error fetching transfers:', error);
@@ -185,6 +192,7 @@ class TransferredTicketsService {
 
     } catch (error) {
       console.error('Error fetching transferred tickets:', error);
+      if (isSessionExpiredError(error)) throw error;
       return [];
     }
   }

@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase-client';
 import { fetchUserCreditBalanceFromSupabase } from './creditService';
 import { calendarDayInZone } from '../utils/formatters';
+import { withAppAuthRetry } from '../lib/sessionAuth';
+import { SessionExpiredError } from '../lib/sessionLifecycle';
 
 export interface Profile {
   id: string;
@@ -16,41 +18,60 @@ export interface Profile {
 
 class UserService {
   async getProfile(): Promise<Profile | null> {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Non authentifié');
+    const userResult = await withAppAuthRetry(async () => {
+      const { data, error } = await supabase.auth.getUser();
+      return { data: data.user, error };
+    });
+    if (userResult.error) throw userResult.error;
+    const user = userResult.data;
+    if (!user) throw new SessionExpiredError();
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .single();
+    const { data, error } = await withAppAuthRetry(() =>
+      supabase
+        .from('profiles')
+        .select('*')
+        .eq('user_id', user.id)
+        .single()
+    );
 
     if (error) throw error;
     return data;
   }
 
   async updateProfile(updates: Partial<Profile>): Promise<Profile> {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Non authentifié');
+    const userResult = await withAppAuthRetry(async () => {
+      const { data, error } = await supabase.auth.getUser();
+      return { data: data.user, error };
+    });
+    if (userResult.error) throw userResult.error;
+    const user = userResult.data;
+    if (!user) throw new SessionExpiredError();
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('user_id', user.id)
-      .select()
-      .single();
+    const { data, error } = await withAppAuthRetry(() =>
+      supabase
+        .from('profiles')
+        .update(updates)
+        .eq('user_id', user.id)
+        .select()
+        .single()
+    );
 
     if (error) throw error;
     return data;
   }
 
   async getDashboardData(): Promise<DashboardStats> {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Non authentifié');
+    const userResult = await withAppAuthRetry(async () => {
+      const { data, error } = await supabase.auth.getUser();
+      return { data: data.user, error };
+    });
+    if (userResult.error) throw userResult.error;
+    const user = userResult.data;
+    if (!user) throw new SessionExpiredError();
 
     const today = calendarDayInZone();
 
-    const { data: allTickets, error: ticketsError } = await supabase
+    const { data: allTickets, error: ticketsError } = await withAppAuthRetry(() => supabase
       .from('tickets')
       .select(`
         id,
@@ -72,7 +93,7 @@ class UserService {
       `)
       .eq('user_id', user.id)
       .eq('status', 'VALID')
-      .is('scanned_at', null);
+      .is('scanned_at', null));
 
     if (ticketsError) throw ticketsError;
 
