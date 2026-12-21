@@ -5,6 +5,9 @@ import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { calendarDayInZone } from '../../utils/formatters';
+import { isWithinListingWindow } from '../../utils/eventDisplay';
+import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
+import { formatShowtime } from '../../utils/seanceSchedule';
 import {
   crossesMidnight,
   dayNumber,
@@ -35,6 +38,11 @@ function onSale(ticket: TicketType) {
     && Number(ticket.available) > 0 && ticket.is_paused !== true;
 }
 
+function cinemaVisible(seance: Seance, now: Date) {
+  if (seance.state === 'past') return false;
+  return isWithinListingWindow(seance.date, now, seance.start_time, seance.end_time);
+}
+
 /** Film page ticket panel: date strip, séances of the day, then tickets at the séance price. */
 export default function CinemaTicketPanel({
   event,
@@ -47,26 +55,38 @@ export default function CinemaTicketPanel({
 }) {
   const navigate = useNavigate();
   const today = calendarDayInZone(TZ);
+  const nowMs = Date.now();
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
   const types = useMemo(() => event.ticket_types ?? [], [event.ticket_types]);
   const selling = types.filter(onSale);
   const salesOpen = selling.length > 0;
   // Ticket step rows: on-sale types, or (sales off) every priced type so the flow stays visible.
   const rows = salesOpen ? selling : types.filter((t) => Number(t.price) > 0);
   const stepRef = useRef<HTMLDivElement>(null);
-  const days = useMemo(() => seanceDays(seances), [seances]);
+  const visibleSeances = useMemo(() => seances.filter((s) => cinemaVisible(s, now)), [seances, now]);
+  const days = useMemo(() => seanceDays(visibleSeances), [visibleSeances]);
   const firstDay = useMemo(
-    () => days.find((d) => seancesOn(seances, d).some(isBookable)) || days.find((d) => d >= today) || days[0] || today,
-    [days, seances, today],
+    () => days.find((d) => seancesOn(visibleSeances, d).some(isBookable)) || days.find((d) => d >= today) || days[0] || today,
+    [days, visibleSeances, today],
   );
   const [day, setDay] = useState(firstDay);
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [qty, setQty] = useState<Record<string, number>>({});
   useEffect(() => setDay(firstDay), [firstDay]);
 
-  const daySeances = useMemo(() => seancesOn(seances, day), [seances, day]);
-  const chosen = seances.find((s) => s.id === pickedId) || null;
-  const varies = pricesVary(seances);
-  const from = lowestPrice(seances, (salesOpen ? selling : types).map((t) => t.id));
+  const daySeances = useMemo(() => seancesOn(visibleSeances, day), [visibleSeances, day]);
+  const varies = pricesVary(visibleSeances);
+  const multiPick = salesOpen && MULTI_DATE_CART && !varies;
+  const selectedIds = multiPick
+    ? visibleSeances.filter((s) => pickedIds.includes(s.id) && isBookable(s)).map((s) => s.id)
+    : pickedId
+      ? [pickedId]
+      : [];
+  const chosenList = visibleSeances.filter((s) => selectedIds.includes(s.id));
+  const chosen = chosenList[0] || null;
+  const nSeances = Math.max(1, chosenList.length);
+  const from = lowestPrice(visibleSeances, (salesOpen ? selling : types).map((t) => t.id));
 
   const selections = useMemo(
     () => Object.entries(qty)
@@ -78,21 +98,32 @@ export default function CinemaTicketPanel({
       })),
     [qty, chosen, types],
   );
-  const { fees } = useFeeCalculation(event.id, selections);
-  useMetaAddToCart(event.id, qty, (id) => seancePrice(chosen, id, Number(types.find((t) => t.id === id)?.price || 0)), event.currency);
-  const subtotal = selections.reduce((sum, s) => sum + s.price * s.quantity, 0);
+  const orderSelections = useMemo(
+    () => selections.map((item) => ({ ...item, quantity: item.quantity * nSeances })),
+    [selections, nSeances],
+  );
+  const { fees } = useFeeCalculation(event.id, orderSelections);
+  useMetaAddToCart(event.id, qty, (id) => seancePrice(chosen, id, Number(types.find((t) => t.id === id)?.price || 0)), event.currency, nSeances);
+  const subtotal = orderSelections.reduce((sum, s) => sum + s.price * s.quantity, 0);
   const total = subtotal + (fees.total_buyer_fees || 0);
   const count = selections.reduce((sum, s) => sum + s.quantity, 0);
+  const orderCount = count * nSeances;
 
   const pickDay = (iso: string) => {
     setDay(iso);
-    setPickedId(null);
-    setQty({});
+    if (!multiPick) {
+      setPickedId(null);
+      setQty({});
+    }
   };
 
   const pickSeance = (s: Seance) => {
-    setPickedId(s.id);
-    setQty({});
+    if (multiPick) {
+      setPickedIds((prev) => (prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]));
+    } else {
+      setPickedId(s.id);
+      setQty({});
+    }
     // Mobile: bring the ticket step (right under the séances) into view.
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
       window.setTimeout(() => stepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
@@ -101,11 +132,15 @@ export default function CinemaTicketPanel({
 
   const change = (ticket: TicketType, delta: number) => {
     const stock = Number(ticket.available) || ticket.max_per_order || 10;
-    const room = chosen?.remaining != null ? chosen.remaining : stock;
-    const cap = Math.max(1, Math.min(ticket.max_per_order || 10, stock, room));
+    const stockCap = nSeances > 1 ? Math.floor(stock / nSeances) : stock;
+    const remaining = chosenList
+      .map((row) => row.remaining)
+      .filter((value): value is number => value != null);
+    const room = remaining.length ? Math.min(...remaining) : stockCap;
+    const cap = Math.max(1, Math.min(ticket.max_per_order || 10, stockCap, room));
     setQty((prev) => {
       const others = Object.entries(prev).filter(([id]) => id !== ticket.id).reduce((s, [, q]) => s + q, 0);
-      const limit = chosen?.remaining != null ? Math.max(0, chosen.remaining - others) : cap;
+      const limit = remaining.length ? Math.max(0, Math.min(...remaining) - others) : cap;
       const next = Math.min(cap, limit, Math.max(0, (prev[ticket.id] || 0) + delta));
       return { ...prev, [ticket.id]: next };
     });
@@ -113,6 +148,22 @@ export default function CinemaTicketPanel({
 
   const buy = () => {
     if (!chosen || count === 0) return;
+    if (multiPick && selectedIds.length > 1) {
+      const perDate = Object.fromEntries(selections.map((item) => [item.ticket_type_id, item.quantity]));
+      navigate('/checkout', {
+        state: {
+          tickets: Object.fromEntries(orderSelections.map((item) => [item.ticket_type_id, item.quantity])),
+          totals: { subtotal, processingFee: 0, total },
+          currency: event.currency,
+          eventId: event.id,
+          eventSlug: event.slug ?? null,
+          eventDateId: null,
+          eventDateIds: selectedIds,
+          lineAllocations: buildLineAllocations(perDate, selectedIds),
+        },
+      });
+      return;
+    }
     navigate('/checkout', {
       state: {
         tickets: Object.fromEntries(selections.map((s) => [s.ticket_type_id, s.quantity])),
@@ -129,8 +180,12 @@ export default function CinemaTicketPanel({
     <div className="min-w-0 max-w-full rounded-[20px] border border-line bg-white p-4 text-ink min-[400px]:p-5 shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]" data-testid="cinema-panel">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-display text-[20px] font-bold tracking-[-0.02em]">Séances</p>
-          <p className="mt-0.5 text-[13px] text-ink-3">Choisissez un jour, puis une heure.</p>
+          <p className="font-display text-[20px] font-bold tracking-[-0.02em]">{salesOpen ? 'Séances' : 'Séances prévues'}</p>
+          <p className="mt-0.5 text-[13px] text-ink-3">
+            {salesOpen
+              ? (multiPick ? 'Choisissez un jour, puis une ou plusieurs heures.' : 'Choisissez un jour, puis une heure.')
+              : 'Horaires à titre indicatif. La billetterie n’est pas encore ouverte.'}
+          </p>
         </div>
         {from != null ? <span className="shrink-0 rounded-full bg-surf px-2.5 py-1 font-mono text-[12px] font-semibold text-ink-2">Dès {fcfa(from)}</span> : null}
       </div>
@@ -138,8 +193,9 @@ export default function CinemaTicketPanel({
       <div role="tablist" aria-label="Jours de projection" className="mt-4 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {days.map((iso) => {
           const active = iso === day;
-          const list = seancesOn(seances, iso);
+          const list = seancesOn(visibleSeances, iso);
           const gone = list.length > 0 && !list.some(isBookable);
+          const marked = list.some((s) => selectedIds.includes(s.id));
           return (
             <button
               key={iso}
@@ -147,13 +203,14 @@ export default function CinemaTicketPanel({
               role="tab"
               aria-selected={active}
               onClick={() => pickDay(iso)}
-              className={`flex w-[62px] shrink-0 flex-col items-center rounded-[12px] border py-2 ${
+              className={`relative flex w-[62px] shrink-0 flex-col items-center rounded-[12px] border py-2 ${
                 active ? 'border-brand bg-brand text-white' : gone ? 'border-line bg-surf text-ink-4' : 'border-line bg-white text-ink'
               }`}
             >
               <span className={`text-[11.5px] font-medium ${active ? 'text-white/80' : 'text-ink-3'}`}>{iso === today ? 'Auj.' : weekdayShort(iso)}</span>
               <span className="font-mono text-[19px] font-semibold leading-tight">{dayNumber(iso)}</span>
               <span className={`text-[11px] ${active ? 'text-white/80' : 'text-ink-3'}`}>{gone ? 'Complet' : monthShort(iso)}</span>
+              {marked ? <span className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-brand'}`} aria-label="Séance choisie ce jour" /> : null}
             </button>
           );
         })}
@@ -169,7 +226,7 @@ export default function CinemaTicketPanel({
         <ul className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 p-3">
           {daySeances.map((s) => {
             const off = !isBookable(s) || !salesOpen;
-            const sel = pickedId === s.id;
+            const sel = selectedIds.includes(s.id);
             const extras = seanceExtras(s);
             const sMin = lowestPrice([s], (salesOpen ? selling : types).map((t) => t.id));
             return (
@@ -188,7 +245,7 @@ export default function CinemaTicketPanel({
                   }`}
                 >
                   <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                    <span className="font-mono text-[20px] font-semibold leading-none">{s.start_time}</span>
+                    <span className="font-mono text-[20px] font-semibold leading-none">{formatShowtime(s.start_time) || s.start_time}</span>
                     {s.version ? <span className={`rounded-[6px] px-1.5 py-0.5 text-[10.5px] font-semibold ${sel ? 'bg-white/15' : 'bg-surf text-ink-2'}`}>{s.version}</span> : null}
                   </span>
                   <span className={`mt-1 block text-[12px] ${sel ? 'text-white/85' : 'text-ink-3'}`}>
@@ -211,12 +268,26 @@ export default function CinemaTicketPanel({
 
       {chosen ? (
         <div ref={stepRef} className="mt-5 scroll-mt-4 border-t border-line pt-4" data-testid="cinema-ticket-step">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">Votre séance</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">{chosenList.length > 1 ? 'Vos séances' : 'Votre séance'}</p>
           <ul className="mt-2 space-y-1.5 text-[14px] text-ink-2">
-            <li className="flex items-center gap-2"><CalendarBlank size={16} /> <span className="first-letter:uppercase">{longDay(chosen.date)}</span></li>
-            <li className="flex items-center gap-2"><Clock size={16} /> <span className="font-mono">{chosen.start_time}{chosen.end_time ? ` – ${chosen.end_time}` : ''}</span></li>
-            {seanceExtras(chosen) ? <li className="flex items-center gap-2"><FilmStrip size={16} /> {seanceExtras(chosen)}</li> : null}
+            {chosenList.map((row) => (
+              <li key={row.id} className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  <CalendarBlank size={16} />
+                  <span className="first-letter:uppercase">{longDay(row.date)}</span>
+                  <Clock size={16} />
+                  <span className="font-mono">{formatShowtime(row.start_time) || row.start_time}</span>
+                </span>
+                {multiPick ? (
+                  <button type="button" onClick={() => pickSeance(row)} className="shrink-0 text-[12.5px] font-semibold text-ink-3">Retirer</button>
+                ) : null}
+              </li>
+            ))}
+            {chosenList.length === 1 && seanceExtras(chosen) ? <li className="flex items-center gap-2"><FilmStrip size={16} /> {seanceExtras(chosen)}</li> : null}
           </ul>
+          {multiPick && chosenList.length > 1 ? (
+            <p className="mt-2 text-[12.5px] text-ink-3">Les quantités choisies s’appliquent à chaque séance.</p>
+          ) : null}
 
           <p className="mt-4 text-[13px] font-semibold text-ink-2">Billets</p>
           <div className="mt-2 divide-y divide-line rounded-[12px] border border-line">
@@ -261,7 +332,7 @@ export default function CinemaTicketPanel({
               data-testid="cinema-continue"
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-brand text-[15px] font-semibold text-white disabled:opacity-50"
             >
-              {salesOpen ? (<>Continuer <ArrowRight size={16} weight="bold" /></>) : 'Vente pas encore ouverte'}
+              {salesOpen ? (<>Continuer{orderCount > 0 ? ` · ${orderCount} billet${orderCount > 1 ? 's' : ''}` : ''} <ArrowRight size={16} weight="bold" /></>) : 'Vente pas encore ouverte'}
             </button>
             {salesOpen ? <p className="mt-2 text-center text-[12px] text-ink-3">{count === 0 ? 'Choisissez au moins un billet.' : 'Achat possible sans compte.'}</p> : null}
           </div>
@@ -276,7 +347,7 @@ export default function CinemaTicketPanel({
               {types.filter((t) => Number(t.price) > 0).map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-3 text-[14px]">
                   <span className="min-w-0 truncate text-ink-2">{t.name}</span>
-                  <span className="shrink-0 font-mono font-medium">{varies ? `Dès ${fcfa(lowestPrice(seances.map((s) => ({ ...s, state: 'open' as const })), [t.id]) ?? Number(t.price))}` : fcfa(seancePrice(seances[0], t.id, Number(t.price)))}</span>
+                  <span className="shrink-0 font-mono font-medium">{varies ? `Dès ${fcfa(lowestPrice(visibleSeances.map((s) => ({ ...s, state: 'open' as const })), [t.id]) ?? Number(t.price))}` : fcfa(seancePrice(visibleSeances[0] || seances[0], t.id, Number(t.price)))}</span>
                 </li>
               ))}
             </ul>

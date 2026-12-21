@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarBlank, Check, Lock, Minus, Plus, WhatsappLogo } from '@phosphor-icons/react';
+import { ArrowRight, CalendarBlank, Lock, Minus, Plus, WhatsappLogo } from '@phosphor-icons/react';
 import PromoExtras from './PromoExtras';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 import { withEffectivePrices, type EffectivePrice } from '../../utils/effectivePrice';
@@ -12,6 +12,14 @@ import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { primeAddToCart } from '../../lib/metaPixel';
+import SeancePicker from './SeancePicker';
+import {
+  firstOpenSlot,
+  hasMultipleShowtimes,
+  isSlotUnavailable,
+  slotDay,
+  upcomingSlots,
+} from '../../utils/seanceSchedule';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -61,7 +69,7 @@ export function preselectedTicketQty(types: TicketType[], mode: Mode): Record<st
 }
 
 function dateIso(row: PanelDate) {
-  return (row.date || '').split('T')[0];
+  return slotDay(row);
 }
 
 function finalPanelDate(dates: PanelDate[]): PanelDate | null {
@@ -91,19 +99,12 @@ export function ticketMode(event: Event, dates: PanelDate[], now: Date | string 
 }
 
 
-function isDateSoldOut(row: PanelDate) {
-  const status = (row.status || '').toLowerCase();
-  if (status === 'sold_out' || status === 'cancelled') return true;
-  if (row.capacity != null && Number(row.tickets_sold) >= Number(row.capacity)) return true;
-  return false;
-}
-
 export function isDateUnavailable(row: PanelDate, now: Date | string = new Date()) {
-  return isDateSoldOut(row) || !isWithinListingWindow(dateIso(row), now, row.start_time, row.end_time);
+  return isSlotUnavailable(row, now);
 }
 
 function firstUpcomingDate(dates: PanelDate[], now: Date | string) {
-  return dates.find((row) => !isDateUnavailable(row, now)) || dates[0] || null;
+  return firstOpenSlot(dates, now);
 }
 
 function showNote(text?: string | null) {
@@ -148,28 +149,31 @@ export default function EventTicketPanel({
   const [dateId, setDateId] = useState<string | null>(null);
   /** Multi-date events: chosen date ids. null = nothing touched yet (first upcoming date). */
   const [pickedIds, setPickedIds] = useState<string[] | null>(null);
+  const [activeDay, setActiveDay] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const week = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(today, index)), [today]);
-  const multiOpen = mode === 'open' && dates.length > 1;
-  const defaultDate = useMemo(() => firstUpcomingDate(dates, new Date(nowMs)), [dates, nowMs]);
-  const multiPick = multiOpen && MULTI_DATE_CART;
+  const visibleDates = useMemo(() => upcomingSlots(dates, new Date(nowMs)), [dates, nowMs]);
+  const showSchedule = visibleDates.length > 1 && (mode === 'open' || mode === 'soon' || mode === 'none' || mode === 'sold');
+  const grouped = useMemo(() => hasMultipleShowtimes(visibleDates), [visibleDates]);
+  const scheduleReadOnly = mode !== 'open';
+  const defaultDate = useMemo(() => firstUpcomingDate(visibleDates, new Date(nowMs)), [visibleDates, nowMs]);
+  const multiPick = showSchedule && mode === 'open' && MULTI_DATE_CART;
   const selectedIds = useMemo(() => {
     if (!multiPick) return [] as string[];
     const clock = new Date(nowMs);
     const base = pickedIds ?? (defaultDate && !isDateUnavailable(defaultDate, clock) ? [defaultDate.id] : []);
     // Keep the event's date order whatever order the chips were tapped in.
-    return dates.filter((row) => base.includes(row.id) && !isDateUnavailable(row, clock)).map((row) => row.id);
-  }, [multiPick, pickedIds, defaultDate, dates, nowMs]);
+    return visibleDates.filter((row) => base.includes(row.id) && !isDateUnavailable(row, clock)).map((row) => row.id);
+  }, [multiPick, pickedIds, defaultDate, visibleDates, nowMs]);
   const selectedDateId = multiPick
     ? (selectedIds.length === 1 ? selectedIds[0] : null)
-    : dateId || (multiOpen ? defaultDate?.id ?? null : null);
+    : dateId || (showSchedule && mode === 'open' ? defaultDate?.id ?? null : null);
   const nDates = multiPick ? selectedIds.length : 1;
-  const noDate = multiOpen && (multiPick ? selectedIds.length === 0 : !selectedDateId);
-  const timesDiffer = useMemo(() => {
-    const times = new Set(dates.map((row) => formatEventTime(row.start_time) || ''));
-    return times.size > 1;
-  }, [dates]);
+  const noDate = showSchedule && mode === 'open' && (multiPick ? selectedIds.length === 0 : !selectedDateId);
+  const pickerSelectedIds = multiPick ? selectedIds : selectedDateId ? [selectedDateId] : [];
+  const scheduleDay = activeDay || (defaultDate ? dateIso(defaultDate) : visibleDates[0] ? dateIso(visibleDates[0]) : '');
+  const slotWord = grouped ? 'séance' : 'date';
 
   const selections = useMemo(
     () => Object.entries(qty)
@@ -222,7 +226,13 @@ export default function EventTicketPanel({
   };
 
   const toggleDate = (id: string) => {
-    setPickedIds(() => (selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]));
+    const row = visibleDates.find((item) => item.id === id);
+    if (row) setActiveDay(dateIso(row));
+    if (multiPick) {
+      setPickedIds(() => (selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]));
+      return;
+    }
+    setDateId(id);
   };
 
   const change = (ticket: TicketType, delta: number) => {
@@ -283,7 +293,7 @@ export default function EventTicketPanel({
       ? formatCalendarDate(dates[0].date, { weekday: 'short', day: 'numeric', month: 'short' }, TZ)
       : '';
 
-  const cartLine = `${count} billet${count > 1 ? 's' : ''} × ${nDates} dates = ${orderCount} billets`;
+  const cartLine = `${count} billet${count > 1 ? 's' : ''} × ${nDates} ${slotWord}${nDates > 1 ? 's' : ''} = ${orderCount} billets`;
   const ticketsLoading = ticketTypesPending(event);
 
   if (ticketsLoading) {
@@ -316,7 +326,7 @@ export default function EventTicketPanel({
         <p className="font-display text-[20px] font-bold tracking-[-0.02em]">
           {mode === 'date' ? 'Réserver une visite' : mode === 'soon' ? 'Vente pas encore ouverte' : mode === 'none' ? 'Prix bientôt disponible' : mode === 'sold' ? 'Complet' : mode === 'ended' ? 'Événement terminé' : 'Billets'}
         </p>
-        {dateChip && mode !== 'ended' && !multiOpen && (
+        {dateChip && mode !== 'ended' && !showSchedule && (
           <span className="inline-flex items-center gap-1 rounded-full bg-surf px-2.5 py-1 text-[12px] font-semibold text-ink-2">
             <CalendarBlank size={14} /> {dateChip}
           </span>
@@ -350,53 +360,33 @@ export default function EventTicketPanel({
         </div>
       )}
 
-      {multiOpen && (
-        <div className="mt-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-[13px] font-semibold text-ink-2">{multiPick ? 'Choisissez vos dates' : 'Choisissez une date'}</p>
-            {multiPick && selectedIds.length > 0 ? (
-              <p className="text-[12.5px] font-semibold text-brand">{selectedIds.length} date{selectedIds.length > 1 ? 's' : ''} choisie{selectedIds.length > 1 ? 's' : ''}</p>
-            ) : null}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {dates.map((row) => {
-              const unavailable = isDateUnavailable(row, now);
-              const selected = multiPick ? selectedIds.includes(row.id) : selectedDateId === row.id;
-              const label = formatCalendarDate(row.date, { weekday: 'short', day: 'numeric', month: 'short' }, TZ);
-              const time = timesDiffer ? formatEventTime(row.start_time) : '';
-              return (
-                <button
-                  key={row.id}
-                  type="button"
-                  disabled={unavailable}
-                  aria-pressed={selected}
-                  onClick={() => (multiPick ? toggleDate(row.id) : setDateId(row.id))}
-                  className={`min-w-[7.5rem] rounded-[10px] px-2.5 py-2 text-center text-[12px] font-semibold ${
-                    unavailable
-                      ? 'cursor-not-allowed bg-surf text-ink-4'
-                      : selected
-                        ? 'bg-ink text-white'
-                        : 'bg-surf text-ink'
-                  }`}
-                >
-                  <span className="flex items-center justify-center gap-1">
-                    {multiPick && selected && !unavailable ? (
-                      <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-white text-ink" aria-hidden>
-                        <Check size={10} weight="bold" />
-                      </span>
-                    ) : null}
-                    {label}
-                  </span>
-                  {time ? <span className={`mt-0.5 block text-[11px] font-medium ${selected && !unavailable ? 'text-white/80' : 'text-ink-3'}`}>{time}</span> : null}
-                  {isDateSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">Complet</span> : !isWithinListingWindow(dateIso(row), now, row.start_time, row.end_time) ? <span className="mt-0.5 block text-[11px] font-medium">Passé</span> : null}
-                </button>
-              );
-            })}
-          </div>
-          {multiPick && selectedIds.length > 1 ? (
-            <p className="mt-2 text-[12.5px] text-ink-3">Les quantités choisies s’appliquent à chaque date.</p>
-          ) : null}
-        </div>
+      {showSchedule && (
+        <SeancePicker
+          dates={visibleDates}
+          now={now}
+          today={today}
+          selectedIds={pickerSelectedIds}
+          activeDay={scheduleDay}
+          onActiveDay={setActiveDay}
+          onToggle={toggleDate}
+          multi={multiPick}
+          readOnly={scheduleReadOnly}
+          grouped={grouped}
+          heading={
+            scheduleReadOnly
+              ? (grouped ? 'Séances prévues' : 'Dates & horaires')
+              : grouped
+                ? (multiPick ? 'Choisissez vos séances' : 'Choisissez une séance')
+                : (multiPick ? 'Choisissez vos dates' : 'Choisissez une date')
+          }
+          readOnlyNote={
+            mode === 'sold'
+              ? 'Horaires à titre indicatif. Tous les billets en vente ont été pris.'
+              : mode === 'none'
+                ? 'Horaires à titre indicatif. Les tarifs seront publiés bientôt.'
+                : 'Horaires à titre indicatif. La billetterie n’est pas encore ouverte.'
+          }
+        />
       )}
 
       {mode === 'soon' && (
@@ -421,7 +411,7 @@ export default function EventTicketPanel({
               <div key={ticket.id} className="flex items-center justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
                 <div className="min-w-0">
                   <p className="text-[15px] font-semibold">{ticket.name}</p>
-                  <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? 'par date' : 'par commande'}</p>
+                  <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? `par ${slotWord}` : 'par commande'}</p>
                   {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
                   <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
                   {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}
@@ -466,12 +456,12 @@ export default function EventTicketPanel({
         </div>
       )}
       {shortStock && count > 0 && (
-        <p className="mt-2 text-[12.5px] font-medium text-brand">Il ne reste pas assez de billets pour toutes ces dates. Retirez une date ou un billet.</p>
+        <p className="mt-2 text-[12.5px] font-medium text-brand">Il ne reste pas assez de billets pour toutes ces {slotWord}s. Retirez une {slotWord} ou un billet.</p>
       )}
 
       {mode === 'open' || mode === 'date' ? (
         <button type="button" disabled={count === 0 || noDate || shortStock} onClick={buy} className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-brand text-[15px] font-semibold text-white disabled:bg-surf disabled:text-ink-3">
-          {count === 0 ? 'Choisissez vos billets' : noDate ? 'Choisissez une date' : <>Acheter {orderCount} billet{orderCount > 1 ? 's' : ''} <ArrowRight size={16} /></>}
+          {count === 0 ? 'Choisissez vos billets' : noDate ? (grouped ? 'Choisissez une séance' : 'Choisissez une date') : <>Acheter {orderCount} billet{orderCount > 1 ? 's' : ''} <ArrowRight size={16} /></>}
         </button>
       ) : mode === 'soon' || mode === 'none' ? (
         <>
