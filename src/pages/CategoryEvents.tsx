@@ -5,12 +5,12 @@ import EventCard from '../components/EventCard';
 import { CardSkeleton } from '../components/events/FlyerFrame';
 import DomePattern from '../components/design/DomePattern';
 import { categoryLabelFr } from '../utils/labels';
-import { calendarDayInZone, formatCalendarDate, parseLocalDate } from '../utils/formatters';
+import { formatCalendarDate, parseLocalDate } from '../utils/formatters';
 import { supabase } from '../lib/supabase-client';
 import { CategoryService } from '../services/categoryService';
 import { Event, EventCategory } from '../types/event';
 import toast from 'react-hot-toast';
-import { isPastSpan, spanFor, ymd } from '../utils/eventDisplay';
+import { isPastSpan, spanFromDateRows, ymd, type ScheduleDateRow } from '../utils/eventDisplay';
 import PageSEO from '../components/SEO/PageSEO';
 import { CITY_LANDINGS } from '../data/cityLandings';
 import {
@@ -68,24 +68,24 @@ export default function CategoryEvents() {
 
       if (resolvedCategoryId) {
         const eventsData = await CategoryService.fetchEventsByCategory(resolvedCategoryId);
-        const today = calendarDayInZone();
+        const now = new Date();
         const ids = eventsData.map((event) => event.id).filter(Boolean);
-        const lastById = new Map<string, string>();
+        const rowsById = new Map<string, ScheduleDateRow[]>();
         for (let i = 0; i < ids.length; i += 80) {
           const chunk = ids.slice(i, i + 80);
-          const { data } = await supabase.from('event_dates').select('event_id, date').in('event_id', chunk);
+          const { data } = await supabase.from('event_dates').select('event_id, date, start_time, end_time, status').in('event_id', chunk);
           for (const row of data || []) {
             const day = ymd((row as { date?: string }).date);
             const id = (row as { event_id: string }).event_id;
             if (!day) continue;
-            const prev = lastById.get(id);
-            if (!prev || day > prev) lastById.set(id, day);
+            const list = rowsById.get(id) ?? [];
+            list.push(row as ScheduleDateRow);
+            rowsById.set(id, list);
           }
         }
         setEvents(eventsData.filter((event) => {
           if (event.is_permanent) return true;
-          const span = spanFor(event, lastById.get(event.id) ? { dates: [lastById.get(event.id) as string], min: '', max: '' } : null);
-          return !isPastSpan(span, today);
+          return !isPastSpan(spanFromDateRows(event, rowsById.get(event.id)), now);
         }));
       }
     } catch (error) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../../types/event';
-import { heroPriceLine, ticketMode, ticketTypesPending } from './EventTicketPanel';
+import { heroPriceLine, isDateUnavailable, ticketMode, ticketTypesPending, type PanelDate } from './EventTicketPanel';
+import { ouagaInstant } from '../../utils/eventDisplay';
 
 function event(partial: Partial<Event> = {}): Event {
   return {
@@ -63,3 +64,79 @@ describe('ticketMode after ticket_types load', () => {
     }), [])).toBe('soon');
   });
 });
+
+const onSale = {
+  id: 't1',
+  event_id: 'e1',
+  name: 'Standard',
+  description: '',
+  price: 5000,
+  quantity: 100,
+  available: 100,
+  max_per_order: 10,
+  sales_enabled: true,
+};
+
+function panelDate(partial: Partial<PanelDate> & { date: string }): PanelDate {
+  return {
+    id: partial.id ?? partial.date,
+    start_time: partial.start_time ?? '20:00',
+    end_time: partial.end_time ?? null,
+    ...partial,
+  };
+}
+
+describe('ticketMode 12h grace window', () => {
+  const selling = event({ date: '2026-12-20', time: '20:00', ticket_types: [onSale] as Event['ticket_types'] });
+
+  it('stays purchasable at 23:59 on the final day and through 11:59 the next day', () => {
+    const dates = [panelDate({ date: '2026-12-20' })];
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-20', 23, 59))).toBe('open');
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 0, 5))).toBe('open');
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 11, 59))).toBe('open');
+  });
+
+  it('shows Événement terminé at 12:01 the next day when there is no end_time', () => {
+    expect(ticketMode(selling, [panelDate({ date: '2026-12-20' })], ouagaInstant('2026-12-21', 12, 1))).toBe('ended');
+  });
+
+  it('closes 12h after a same-day end_time of 23:00', () => {
+    const dates = [panelDate({ date: '2026-12-20', start_time: '20:00', end_time: '23:00' })];
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 10, 59))).toBe('open');
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 11, 0))).toBe('ended');
+  });
+
+  it('closes 12h after an overnight end_time of 02:00', () => {
+    const dates = [panelDate({ date: '2026-12-20', start_time: '22:00', end_time: '02:00' })];
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 13, 59))).toBe('open');
+    expect(ticketMode(selling, dates, ouagaInstant('2026-12-21', 14, 0))).toBe('ended');
+  });
+
+  it('uses the final event_dates day when events.date is earlier', () => {
+    const multi = event({ date: '2026-12-18', time: '18:00', ticket_types: [onSale] as Event['ticket_types'] });
+    const dates = [
+      panelDate({ id: 'd1', date: '2026-12-18' }),
+      panelDate({ id: 'd2', date: '2026-12-20' }),
+    ];
+    expect(ticketMode(multi, dates, ouagaInstant('2026-12-21', 11, 59))).toBe('open');
+    expect(ticketMode(multi, dates, ouagaInstant('2026-12-21', 12, 1))).toBe('ended');
+  });
+});
+
+describe('isDateUnavailable 12h grace window', () => {
+  it('does not mark yesterday Passé before noon when there is no end_time', () => {
+    const row = panelDate({ date: '2026-12-20' });
+    expect(isDateUnavailable(row, ouagaInstant('2026-12-21', 0, 5))).toBe(false);
+    expect(isDateUnavailable(row, ouagaInstant('2026-12-21', 11, 59))).toBe(false);
+    expect(isDateUnavailable(row, ouagaInstant('2026-12-21', 12, 1))).toBe(true);
+  });
+
+  it('keeps the final multi-day date selectable while earlier days are already past', () => {
+    const first = panelDate({ id: 'd1', date: '2026-12-19' });
+    const last = panelDate({ id: 'd2', date: '2026-12-20' });
+    const now = ouagaInstant('2026-12-21', 0, 5);
+    expect(isDateUnavailable(first, now)).toBe(true);
+    expect(isDateUnavailable(last, now)).toBe(false);
+  });
+});
+

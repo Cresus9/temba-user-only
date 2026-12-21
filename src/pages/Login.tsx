@@ -19,7 +19,8 @@ import PageSEO from '../components/SEO/PageSEO';
 import { useEvents } from '../context/EventContext';
 import { eventPublicPath } from '../utils/eventPath';
 import { shortPlace } from '../utils/eventGeo';
-import { calendarDayInZone, formatCalendarDate } from '../utils/formatters';
+import { formatCalendarDate } from '../utils/formatters';
+import { isPastSpan, spanFor } from '../utils/eventDisplay';
 import Logo from '../components/brand/Logo';
 import { Ticket } from '@phosphor-icons/react';
 import AuthMethodSwitch from '../components/auth/AuthMethodSwitch';
@@ -52,7 +53,7 @@ export default function Login() {
   const { login } = useAuth();
   const { events } = useEvents();
   const nextEvent = [...events]
-    .filter((event) => !event.is_permanent && (event.date || '').split('T')[0] >= calendarDayInZone())
+    .filter((event) => !event.is_permanent && !isPastSpan(spanFor(event)))
     .sort((a, b) => (a.date || '').localeCompare(b.date || ''))[0];
   const navigate = useNavigate();
   const location = useLocation();

@@ -7,7 +7,7 @@ import { withEffectivePrices, type EffectivePrice } from '../../utils/effectiveP
 import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime } from '../../utils/formatters';
-import { addDays } from '../../utils/eventDisplay';
+import { addDays, isWithinListingWindow, ymd } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
@@ -60,10 +60,22 @@ export function preselectedTicketQty(types: TicketType[], mode: Mode): Record<st
   return first ? { [first.id]: 1 } : {};
 }
 
-export function ticketMode(event: Event, dates: PanelDate[], today = calendarDayInZone(TZ)): Mode {
+function dateIso(row: PanelDate) {
+  return (row.date || '').split('T')[0];
+}
+
+function finalPanelDate(dates: PanelDate[]): PanelDate | null {
+  if (!dates.length) return null;
+  return [...dates].sort((a, b) => dateIso(a).localeCompare(dateIso(b))).at(-1) ?? null;
+}
+
+export function ticketMode(event: Event, dates: PanelDate[], now: Date | string = new Date()): Mode {
   const types = event.ticket_types ?? [];
-  const last = dates.length ? dates[dates.length - 1].date : event.date;
-  if (!event.is_permanent && last && last < today) return 'ended';
+  const last = finalPanelDate(dates);
+  const lastDay = last ? dateIso(last) : ymd(event.date);
+  const startTime = last?.start_time || event.time;
+  const endTime = last?.end_time;
+  if (!event.is_permanent && lastDay && !isWithinListingWindow(lastDay, now, startTime, endTime)) return 'ended';
   if (event.is_permanent) {
     if (types.some(onSale)) return 'date';
     if (types.some(paid)) return 'soon';
@@ -79,10 +91,6 @@ export function ticketMode(event: Event, dates: PanelDate[], today = calendarDay
 }
 
 
-function dateIso(row: PanelDate) {
-  return (row.date || '').split('T')[0];
-}
-
 function isDateSoldOut(row: PanelDate) {
   const status = (row.status || '').toLowerCase();
   if (status === 'sold_out' || status === 'cancelled') return true;
@@ -90,12 +98,12 @@ function isDateSoldOut(row: PanelDate) {
   return false;
 }
 
-function isDateUnavailable(row: PanelDate, today: string) {
-  return isDateSoldOut(row) || dateIso(row) < today;
+export function isDateUnavailable(row: PanelDate, now: Date | string = new Date()) {
+  return isDateSoldOut(row) || !isWithinListingWindow(dateIso(row), now, row.start_time, row.end_time);
 }
 
-function firstUpcomingDate(dates: PanelDate[], today: string) {
-  return dates.find((row) => !isDateUnavailable(row, today)) || dates[0] || null;
+function firstUpcomingDate(dates: PanelDate[], now: Date | string) {
+  return dates.find((row) => !isDateUnavailable(row, now)) || dates[0] || null;
 }
 
 function showNote(text?: string | null) {
@@ -119,7 +127,9 @@ export default function EventTicketPanel({
 }) {
   const navigate = useNavigate();
   const today = calendarDayInZone(TZ);
-  const mode = ticketMode(event, dates, today);
+  const now = new Date();
+  const nowMs = now.getTime();
+  const mode = ticketMode(event, dates, now);
   const rawTypes = event.ticket_types;
   // Fresh server prices for this page (presale tiers). Empty before the DB migration.
   const [livePrices, setLivePrices] = useState<Map<string, EffectivePrice>>(new Map());
@@ -142,14 +152,15 @@ export default function EventTicketPanel({
   const [sheet, setSheet] = useState(false);
   const week = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(today, index)), [today]);
   const multiOpen = mode === 'open' && dates.length > 1;
-  const defaultDate = useMemo(() => firstUpcomingDate(dates, today), [dates, today]);
+  const defaultDate = useMemo(() => firstUpcomingDate(dates, new Date(nowMs)), [dates, nowMs]);
   const multiPick = multiOpen && MULTI_DATE_CART;
   const selectedIds = useMemo(() => {
     if (!multiPick) return [] as string[];
-    const base = pickedIds ?? (defaultDate && !isDateUnavailable(defaultDate, today) ? [defaultDate.id] : []);
+    const clock = new Date(nowMs);
+    const base = pickedIds ?? (defaultDate && !isDateUnavailable(defaultDate, clock) ? [defaultDate.id] : []);
     // Keep the event's date order whatever order the chips were tapped in.
-    return dates.filter((row) => base.includes(row.id) && !isDateUnavailable(row, today)).map((row) => row.id);
-  }, [multiPick, pickedIds, defaultDate, dates, today]);
+    return dates.filter((row) => base.includes(row.id) && !isDateUnavailable(row, clock)).map((row) => row.id);
+  }, [multiPick, pickedIds, defaultDate, dates, nowMs]);
   const selectedDateId = multiPick
     ? (selectedIds.length === 1 ? selectedIds[0] : null)
     : dateId || (multiOpen ? defaultDate?.id ?? null : null);
@@ -349,7 +360,7 @@ export default function EventTicketPanel({
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {dates.map((row) => {
-              const unavailable = isDateUnavailable(row, today);
+              const unavailable = isDateUnavailable(row, now);
               const selected = multiPick ? selectedIds.includes(row.id) : selectedDateId === row.id;
               const label = formatCalendarDate(row.date, { weekday: 'short', day: 'numeric', month: 'short' }, TZ);
               const time = timesDiffer ? formatEventTime(row.start_time) : '';
@@ -377,7 +388,7 @@ export default function EventTicketPanel({
                     {label}
                   </span>
                   {time ? <span className={`mt-0.5 block text-[11px] font-medium ${selected && !unavailable ? 'text-white/80' : 'text-ink-3'}`}>{time}</span> : null}
-                  {isDateSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">Complet</span> : dateIso(row) < today ? <span className="mt-0.5 block text-[11px] font-medium">Passé</span> : null}
+                  {isDateSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">Complet</span> : !isWithinListingWindow(dateIso(row), now, row.start_time, row.end_time) ? <span className="mt-0.5 block text-[11px] font-medium">Passé</span> : null}
                 </button>
               );
             })}

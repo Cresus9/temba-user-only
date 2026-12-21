@@ -252,15 +252,23 @@ export function eventLocationLabel(event: {
  * Homepage “à la une”: soonest upcoming dates, then permanent attractions.
  * Never returns empty if the catalog has anything published.
  */
+/** No `end_time` on this helper: listed until 12:00 the next Ouagadougou day. */
+function stillListedDay(day: string, now: Date): boolean {
+  const [year, month, date] = day.split('-').map(Number);
+  if (!year || !month || !date) return false;
+  return now.getTime() < Date.UTC(year, month - 1, date + 1, 12, 0, 0);
+}
+
 export function pickSpotlightEvents<
   T extends { id: string; date?: string | null; featured?: boolean; is_permanent?: boolean }
->(events: T[], limit: number, todayYmd: string): T[] {
+>(events: T[], limit: number, todayYmd: string, now: Date = new Date()): T[] {
   const dateKey = (e: T) => String(e.date ?? '').split('T')[0];
   const isPermanent = (e: T) => e.is_permanent === true;
   const isUpcomingDated = (e: T) => {
     if (isPermanent(e)) return false;
     const d = dateKey(e);
-    return Boolean(d) && d >= todayYmd;
+    if (!d) return false;
+    return stillListedDay(d, now) || d >= todayYmd;
   };
 
   const byFeaturedThenDate = (a: T, b: T) => {

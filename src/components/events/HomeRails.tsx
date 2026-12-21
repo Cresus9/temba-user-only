@@ -60,13 +60,14 @@ export default function HomeRails({
   filters: QuickFilterState;
 }) {
   const today = calendarDayInZone();
+  const now = new Date();
   const weekend = weekendBounds(today);
   const days = nextSevenDays(today);
   const [selectedDay, setSelectedDay] = useState(today);
   const upcoming = dedupeEvents(events).filter((event) => {
     const span = spans.get(event.id) ?? spanFor(event);
     if (event.is_permanent) return true;
-    return !isPastSpan(span, today);
+    return !isPastSpan(span, now);
   });
 
   const spanOf = (event: Event) => spans.get(event.id) ?? spanFor(event);

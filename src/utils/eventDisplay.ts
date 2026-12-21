@@ -7,7 +7,21 @@ export interface ScheduleSpan {
   dates: string[];
   min: string;
   max: string;
+  /** Start clock of the final day (`HH:MM`), used to detect overnight `end_time`. */
+  startTime?: string | null;
+  /** End clock of the final day (`HH:MM`). Missing → end of day is next midnight. */
+  endTime?: string | null;
 }
+
+export interface ScheduleDateRow {
+  date: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  status?: string | null;
+}
+
+/** Late-night buyers keep 12 hours after the show ends. */
+export const LISTING_GRACE_MS = 12 * 60 * 60 * 1000;
 
 export type BadgeKind = 'live' | 'dates' | 'past' | 'featured' | 'permanent' | 'free';
 
@@ -52,7 +66,34 @@ export function spanFor(event: Event, extra?: ScheduleSpan | null): ScheduleSpan
   const fromTable = extra?.dates.filter(Boolean) ?? [];
   const own = ymd(event.date);
   const dates = [...new Set([...fromTable, own].filter(Boolean))].sort();
-  return { dates, min: dates[0] || '', max: dates[dates.length - 1] || '' };
+  const min = dates[0] || '';
+  const max = dates[dates.length - 1] || '';
+  const extraMax = extra?.max || [...fromTable].sort().at(-1) || '';
+  const timesApply = Boolean(extra && (!extraMax || extraMax === max));
+  return {
+    dates,
+    min,
+    max,
+    startTime: timesApply ? extra?.startTime ?? event.time ?? null : event.time ?? null,
+    endTime: timesApply ? extra?.endTime ?? null : null,
+  };
+}
+
+/** Build a span from ACTIVE `event_dates` rows, attaching the final day's clocks. */
+export function spanFromDateRows(event: Event, rows: ScheduleDateRow[] | null | undefined): ScheduleSpan {
+  const active = (rows ?? []).filter((row) => isActiveEventDate(row.status) && ymd(row.date));
+  const dates = active.map((row) => ymd(row.date));
+  const span = spanFor(event, dates.length ? { dates, min: '', max: '' } : null);
+  const finalRow = [...active]
+    .filter((row) => ymd(row.date) === span.max)
+    .sort((a, b) => String(a.end_time || '').localeCompare(String(b.end_time || '')))
+    .at(-1);
+  if (!finalRow) return span;
+  return {
+    ...span,
+    startTime: finalRow.start_time || event.time || null,
+    endTime: finalRow.end_time || null,
+  };
 }
 
 /** Compare calendar days with parseLocalDate so YYYY-MM-DD never shifts via UTC. */
@@ -60,16 +101,78 @@ function calendarDayTime(day: string): number {
   return parseLocalDate(ymd(day)).getTime();
 }
 
+function parseClock(time?: string | null): { hour: number; minute: number } | null {
+  const match = String(time || '').match(/(\d{1,2}):(\d{2})/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour > 23 || minute > 59) return null;
+  return { hour, minute };
+}
+
 /**
- * An event stays listed through its final calendar day.
- * Single-day: eligible all day on D, past once today is after D.
- * Multi-day: eligible through span.max (latest active event_dates day, or events.date).
+ * Instant in Africa/Ouagadougou (UTC+0, no DST). Parts are explicit so
+ * `YYYY-MM-DD` never goes through `new Date("YYYY-MM-DD")`.
  */
-export function isPastSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
-  if (!span.max || !today) return false;
-  const end = calendarDayTime(span.max);
-  const now = calendarDayTime(today);
-  return Number.isFinite(end) && Number.isFinite(now) && end < now;
+export function ouagaInstant(day: string, hour = 0, minute = 0, second = 0, ms = 0): Date {
+  const [year, month, date] = ymd(day).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, date, hour, minute, second, ms));
+}
+
+/** Accept a Date, an Ouaga local ISO clock, or a calendar day (start of that day). */
+export function resolveNow(now: Date | string = new Date()): Date {
+  if (now instanceof Date) return now;
+  const text = String(now || '').trim();
+  if (!text) return new Date();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return ouagaInstant(text, 0, 0, 0);
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (match) return ouagaInstant(match[1], Number(match[2]), Number(match[3]), Number(match[4] || 0));
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+/**
+ * When the final day actually ends, in Ouagadougou time.
+ * `end_time` earlier than `start_time` is the next calendar morning.
+ * No `end_time` → next midnight (`00:00` of finalDay + 1).
+ */
+export function endOfFinalEvent(day: string, startTime?: string | null, endTime?: string | null): Date | null {
+  const finalDay = ymd(day);
+  if (!finalDay) return null;
+  const end = parseClock(endTime);
+  if (!end) return ouagaInstant(addDays(finalDay, 1), 0, 0, 0);
+  const start = parseClock(startTime);
+  const overnight = Boolean(start && (end.hour < start.hour || (end.hour === start.hour && end.minute < start.minute)));
+  const endDay = overnight ? addDays(finalDay, 1) : finalDay;
+  return ouagaInstant(endDay, end.hour, end.minute, 0);
+}
+
+/** First instant the event is delisted: end of the final day plus 12 hours. */
+export function listingClosesAt(day: string, startTime?: string | null, endTime?: string | null): Date | null {
+  const end = endOfFinalEvent(day, startTime, endTime);
+  return end ? new Date(end.getTime() + LISTING_GRACE_MS) : null;
+}
+
+/** True while `now` is still before end-of-final-day + 12 hours. */
+export function isWithinListingWindow(
+  day: string,
+  now: Date | string = new Date(),
+  startTime?: string | null,
+  endTime?: string | null,
+): boolean {
+  const closes = listingClosesAt(day, startTime, endTime);
+  if (!closes) return true;
+  return resolveNow(now).getTime() < closes.getTime();
+}
+
+/**
+ * An event stays listed and purchasable until 12 hours after its final end.
+ * Single-day without `end_time`: through 12:00 the next Ouagadougou day.
+ * Multi-day: measured from span.max (latest active event_dates day, or events.date).
+ */
+export function isPastSpan(span: ScheduleSpan, now: Date | string = new Date()): boolean {
+  if (!span.max) return false;
+  return !isWithinListingWindow(span.max, now, span.startTime, span.endTime);
 }
 
 export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
@@ -78,6 +181,12 @@ export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boo
   const end = calendarDayTime(span.max);
   const now = calendarDayTime(today);
   return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(now) && start < now && end >= now;
+}
+
+/** Still inside the 12h grace window after the final calendar day. */
+export function isGraceSpan(span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): boolean {
+  if (!span.max || !today) return false;
+  return span.max < today && !isPastSpan(span, now);
 }
 
 /** Public listings keep ACTIVE event_dates; missing status is treated as active. */
@@ -117,27 +226,27 @@ export function categoryKind(name?: string | null): CategoryKind {
   return 'other';
 }
 
-export function eventBadges(event: Event, span: ScheduleSpan, today = calendarDayInZone()): EventBadge[] {
+export function eventBadges(event: Event, span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): EventBadge[] {
   const out: EventBadge[] = [];
   if (event.is_permanent) {
     out.push({ kind: 'permanent', label: 'Ouvert toute l’année' });
     return out.slice(0, 2);
   }
-  if (isLiveSpan(span, today)) out.push({ kind: 'live', label: 'En cours' });
-  else if (isPastSpan(span, today)) out.push({ kind: 'past', label: 'Terminé' });
-  if (span.dates.length > 1 && !isPastSpan(span, today)) {
+  if (isLiveSpan(span, today) || isGraceSpan(span, today, now)) out.push({ kind: 'live', label: 'En cours' });
+  else if (isPastSpan(span, now)) out.push({ kind: 'past', label: 'Terminé' });
+  if (span.dates.length > 1 && !isPastSpan(span, now)) {
     out.push({ kind: 'dates', label: `${span.dates.length} dates` });
   }
-  if (event.featured && !isPastSpan(span, today)) out.push({ kind: 'featured', label: 'À la une' });
+  if (event.featured && !isPastSpan(span, now)) out.push({ kind: 'featured', label: 'À la une' });
   if (SHOW_FREE_FROM_ZERO_PRICE && event.price === 0) out.push({ kind: 'free', label: 'Invitation' });
   return out.slice(0, 2);
 }
 
-export function whenLabel(event: Event, span: ScheduleSpan, today = calendarDayInZone()): string {
+export function whenLabel(event: Event, span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): string {
   if (event.is_permanent) return 'Ouvert tous les jours';
   if (!span.min) return 'Date à confirmer';
   const tz = event.timezone || TZ;
-  if (isLiveSpan(span, today)) {
+  if (isLiveSpan(span, today) || isGraceSpan(span, today, now)) {
     if (span.max === today) return 'En cours · dernier jour';
     const end = formatCalendarDate(span.max, { weekday: 'short', day: 'numeric', month: 'short' }, tz);
     return `En cours · jusqu’au ${end}`;
@@ -214,7 +323,7 @@ export interface AgendaGroup {
   days: DayGroup[];
 }
 
-export function groupAgenda(events: Event[], spans: Map<string, ScheduleSpan>, today = calendarDayInZone()): AgendaGroup[] {
+export function groupAgenda(events: Event[], spans: Map<string, ScheduleSpan>, today = calendarDayInZone(), now: Date | string = new Date()): AgendaGroup[] {
   const weekend = weekendBounds(today);
   const next = nextWeekBounds(today);
   const month = today.slice(0, 7);
@@ -246,13 +355,13 @@ export function groupAgenda(events: Event[], spans: Map<string, ScheduleSpan>, t
   };
 
   const groups: Array<AgendaGroup | null> = [
-    take('live', 'En ce moment', '', (_e, span) => isLiveSpan(span, today), (_e, span) => span.min),
+    take('live', 'En ce moment', '', (_e, span) => isLiveSpan(span, today) || isGraceSpan(span, today, now), (_e, span) => span.min),
     take('weekend', 'Ce week-end', '', (_e, span) => overlaps(span, weekend.start, weekend.end), (e) => ymd(e.date)),
     take('next', 'La semaine prochaine', '', (_e, span) => overlaps(span, next.start, next.end), (e) => ymd(e.date)),
-    take('month', 'Plus tard ce mois-ci', '', (e, span) => ymd(e.date).startsWith(month) && span.max >= today, (e) => ymd(e.date)),
+    take('month', 'Plus tard ce mois-ci', '', (e, span) => ymd(e.date).startsWith(month) && (span.max >= today || isGraceSpan(span, today, now)), (e) => ymd(e.date)),
   ];
 
-  const later = events.filter((event) => !used.has(event.id) && !event.is_permanent && !isPastSpan(spans.get(event.id) ?? spanFor(event), today));
+  const later = events.filter((event) => !used.has(event.id) && !event.is_permanent && !isPastSpan(spans.get(event.id) ?? spanFor(event), now));
   const byMonth = new Map<string, Event[]>();
   later.forEach((event) => {
     const key = ymd(event.date).slice(0, 7) || 'sans-date';

@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { MapPin, Calendar, ArrowLeft, Tag } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
 import { formatCurrency } from '../../utils/formatters';
+import { isWithinListingWindow } from '../../utils/eventDisplay';
 import PageSEO from '../../components/SEO/PageSEO';
 import { eventPublicPath } from '../../utils/eventPath';
 import { shortPlace } from '../../utils/eventGeo';
@@ -60,9 +61,9 @@ export default function TagPage() {
     })();
   }, [slug]);
 
-  const now = new Date(); now.setHours(0, 0, 0, 0);
-  const upcoming = events.filter(e => { const [y,m,d] = e.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d) >= now; });
-  const past = events.filter(e => { const [y,m,d] = e.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d) < now; }).reverse();
+  const now = new Date();
+  const upcoming = events.filter(e => isWithinListingWindow(e.date, now));
+  const past = events.filter(e => !isWithinListingWindow(e.date, now)).reverse();
   const shown = tab === 'upcoming' ? upcoming : past;
 
   if (loading) return <div className="min-h-screen bg-cream bg-grain flex items-center justify-center"><div className="w-10 h-10 border-2 border-brand border-t-transparent rounded-full animate-spin" /></div>;
