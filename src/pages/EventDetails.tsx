@@ -37,7 +37,8 @@ import DisplayCard from '../components/events/DisplayCard';
 import AppBand from '../components/design/AppBand';
 import OpenInAppBanner from '../components/events/OpenInAppBanner';
 import { useEventSchedule } from '../hooks/useEventSchedule';
-import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, spanFor, spanFromDateRows } from '../utils/eventDisplay';
+import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, isWithinListingWindow, spanFor, spanFromDateRows } from '../utils/eventDisplay';
+import { formatShowtime, formatShowtimeList, groupSlotsByDay, hasMultipleShowtimes, upcomingSlots } from '../utils/seanceSchedule';
 import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { isMetaInAppBrowser } from '../utils/inAppBrowser';
@@ -527,19 +528,29 @@ export default function EventDetails() {
       ].filter(Boolean) as [string, string][]
     : [];
   const kindLabel = kind === 'concert' ? 'Concert' : kind === 'festival' ? 'Festival' : kind === 'cinema' ? 'Cinéma' : event.is_permanent ? 'Attraction' : '';
+  const cinemaUpcoming = (cinema?.seances ?? [])
+    .filter((row) => row.state !== 'past' && isWithinListingWindow(row.date, new Date(), row.start_time, row.end_time))
+    .map((row) => ({ id: row.id, date: row.date, start_time: row.start_time, end_time: row.end_time }));
+  const visibleDates = cinemaUpcoming.length ? cinemaUpcoming : upcomingSlots(eventDates);
+  const scheduleDates = visibleDates.length ? visibleDates : eventDates;
+  const daySpan = eventDaySpan(event as any, scheduleDates);
   const when = event.is_permanent
     ? 'Ouvert tous les jours'
-    : formatCalendarDate(eventDates[0]?.date || event.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, tz);
-  const clock = formatEventTime(eventDates[0]?.start_time || event.time);
+    : daySpan.first && daySpan.last && daySpan.first !== daySpan.last
+      ? frDayRange(daySpan.first, daySpan.last)
+      : formatCalendarDate(scheduleDates[0]?.date || event.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, tz);
+  const clock = formatShowtimeList(scheduleDates) || formatEventTime(scheduleDates[0]?.start_time || event.time);
   // "sam. 19 déc. → dim. 20 déc." like the app. formatCalendarDate reads the ISO day without new Date("YYYY-MM-DD").
-  const firstDay = eventDates[0]?.date || event.date;
-  const lastDay = eventDates.length > 1 ? eventDates[eventDates.length - 1].date : null;
+  const firstDay = scheduleDates[0]?.date || event.date;
+  const lastDay = scheduleDates.length > 1 ? scheduleDates[scheduleDates.length - 1].date : null;
   const shortWhen = (iso: string | null | undefined) => formatCalendarDate(iso, { weekday: 'short', day: 'numeric', month: 'short' }, tz);
   const phoneWhen = event.is_permanent
     ? 'Ouvert tous les jours'
     : lastDay && lastDay.split('T')[0] !== String(firstDay || '').split('T')[0]
       ? `${shortWhen(firstDay)} → ${shortWhen(lastDay)}`
       : shortWhen(firstDay);
+  const groupedSchedule = hasMultipleShowtimes(scheduleDates);
+  const scheduleGroups = groupSlotsByDay(scheduleDates);
   const artists = ([...((event as any).event_artists || [])] as any[])
     .sort((a, b) => (a.display_order ?? 99) - (b.display_order ?? 99))
     .map((row) => ({ ...row.artists, role: row.role }))
@@ -725,18 +736,38 @@ export default function EventDetails() {
               <p className="mt-2 text-[15px] text-ink-2">{hoursLine(eventDates)}</p>
               <p className="text-[13px] text-ink-3">Heures de Ouagadougou.</p>
             </section>
-          ) : !cinema && eventDates.length > 1 && mode !== 'open' && (
+          ) : !cinema && scheduleDates.length > 1 && mode !== 'open' && (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{eventDates.length} dates</h2>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">
+                {groupedSchedule ? 'Séances prévues' : 'Dates & horaires'}
+              </h2>
               <p className="mt-1 text-[13px] text-ink-3">Heures de Ouagadougou.</p>
-              <div className="mt-3 divide-y divide-line border-y border-line">
-                {eventDates.map((row) => (
-                  <div key={row.id} className="flex items-center justify-between py-3 text-[15px]">
-                    <span>{formatCalendarDate(row.date, { weekday: 'long', day: 'numeric', month: 'long' }, tz)}</span>
-                    <span className="text-ink-3">{formatEventTime(row.start_time)}{row.end_time ? ` → ${formatEventTime(row.end_time)}` : ''}</span>
-                  </div>
-                ))}
-              </div>
+              {groupedSchedule ? (
+                <div className="mt-3 space-y-4">
+                  {scheduleGroups.map((group) => (
+                    <div key={group.day}>
+                      <p className="text-[15px] font-semibold capitalize">{formatCalendarDate(group.day, { weekday: 'long', day: 'numeric', month: 'long' }, tz)}</p>
+                      <div className="mt-1 divide-y divide-line border-y border-line">
+                        {group.slots.map((row) => (
+                          <div key={row.id} className="flex items-center justify-between py-3 text-[15px]">
+                            <span>{formatShowtime(row.start_time)}</span>
+                            <span className="text-ink-3">{row.end_time ? `→ ${formatShowtime(row.end_time)}` : ''}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-3 divide-y divide-line border-y border-line">
+                  {scheduleDates.map((row) => (
+                    <div key={row.id} className="flex items-center justify-between py-3 text-[15px]">
+                      <span>{formatCalendarDate(row.date, { weekday: 'long', day: 'numeric', month: 'long' }, tz)}</span>
+                      <span className="text-ink-3">{formatShowtime(row.start_time)}{row.end_time ? ` → ${formatShowtime(row.end_time)}` : ''}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
