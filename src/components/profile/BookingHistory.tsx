@@ -40,9 +40,14 @@ interface Booking {
   }>;
 }
 
+const PAGE_SIZE = 30;
+
 export default function BookingHistory() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const { user } = useAuth();
   const navigate = useNavigate();
   const [downloadingTicket, setDownloadingTicket] = useState<string | null>(null);
@@ -51,15 +56,24 @@ export default function BookingHistory() {
 
   useEffect(() => {
     if (user?.id) {
-      fetchBookings();
+      fetchBookings(0);
     }
   }, [user?.id]);
 
-  const fetchBookings = async () => {
+  // Charge une page de commandes (les plus récentes d'abord). Chaque requête est isolée :
+  // un échec des transferts ou des noms de scanners ne masque pas les commandes.
+  const fetchBookings = async (offset: number) => {
+    if (!user?.id) return;
+    const append = offset > 0;
+    let partialFailure = false;
+
     try {
-      setLoading(true);
-      
-      // Get all orders for the user
+      if (append) setLoadingMore(true);
+      else {
+        setLoading(true);
+        setLoadFailed(false);
+      }
+
       const { data: orders, error: ordersError } = await supabase
         .from('orders')
         .select(`
@@ -67,7 +81,7 @@ export default function BookingHistory() {
           total,
           status,
           created_at,
-          event:events!inner (
+          event:events!fk_event!inner (
             title,
             date,
             time,
@@ -77,7 +91,6 @@ export default function BookingHistory() {
           ),
           tickets (
             id,
-            user_id,
             qr_code,
             status,
             scanned_at,
@@ -91,66 +104,103 @@ export default function BookingHistory() {
         `)
         .eq('user_id', user.id)
         .eq('visible_in_history', true)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + PAGE_SIZE - 1);
 
       if (ordersError) throw ordersError;
 
-      // Get all transferred ticket IDs for this user
-      const { data: transfers } = await supabase
-        .from('ticket_transfers')
-        .select('ticket_id, status')
-        .eq('sender_id', user.id);
+      const pageOrders = (orders || []) as any[];
+      const ticketIds = pageOrders.flatMap((o) => (o.tickets || []).map((t: any) => t.id));
 
-      const transferredTicketIds = new Set(transfers?.map(t => t.ticket_id) || []);
-
-      // Process orders and mark transferred tickets
-      const processedOrders = orders?.map(order => ({
-        ...order,
-        tickets: order.tickets.map(ticket => ({
-          ...ticket,
-          isTransferred: transferredTicketIds.has(ticket.id),
-          transferStatus: transfers?.find(t => t.ticket_id === ticket.id)?.status || null
-        }))
-      })) || [];
-
-      console.log('Booking History Debug:', {
-        totalOrders: orders?.length || 0,
-        transferredTickets: transferredTicketIds.size,
-        processedOrders: processedOrders.length
-      });
-
-      // Get scanner names in a separate query
-      const scannerIds = processedOrders?.flatMap(order => 
-        order.tickets
-          .filter(ticket => ticket.scanned_by)
-          .map(ticket => ticket.scanned_by)
-      ).filter(Boolean) || [];
-
-      let scannerNames: Record<string, string> = {};
-      if (scannerIds.length > 0) {
-        const { data: scannerCards } = await supabase.rpc('get_profile_cards', { p_user_ids: scannerIds });
-        const scanners = (scannerCards || []) as { user_id: string; name: string }[];
-        
-        scannerNames = (scanners || []).reduce((acc, scanner) => ({
-          ...acc,
-          [scanner.user_id]: scanner.name
-        }), {});
+      // Billets déjà transférés par l'utilisateur (parmi cette page uniquement)
+      const transferStatusByTicket: Record<string, string | null> = {};
+      if (ticketIds.length > 0) {
+        try {
+          const { data: transfers, error: transfersError } = await supabase
+            .from('ticket_transfers')
+            .select('ticket_id, status')
+            .eq('sender_id', user.id)
+            .in('ticket_id', ticketIds);
+          if (transfersError) throw transfersError;
+          (transfers || []).forEach((t: any) => {
+            transferStatusByTicket[t.ticket_id] = t.status ?? null;
+          });
+        } catch (err: any) {
+          partialFailure = true;
+          console.error('Historique: échec du chargement des transferts', {
+            name: err?.name,
+            message: err?.message,
+            code: err?.code,
+          });
+        }
       }
 
-      const formattedBookings = processedOrders?.map(order => ({
-        ...order,
-        tickets: order.tickets.map(ticket => ({
-          ...ticket,
-          scanned_by_name: ticket.scanned_by ? scannerNames[ticket.scanned_by] : undefined
-        }))
-      })) || [];
+      // Noms des scanners (facultatifs)
+      const scannerIds = Array.from(
+        new Set(
+          pageOrders.flatMap((o) =>
+            (o.tickets || []).map((t: any) => t.scanned_by).filter(Boolean)
+          )
+        )
+      ) as string[];
+      const scannerNames: Record<string, string> = {};
+      if (scannerIds.length > 0) {
+        try {
+          const { data: scannerCards, error: scannersError } = await supabase.rpc('get_profile_cards', {
+            p_user_ids: scannerIds,
+          });
+          if (scannersError) throw scannersError;
+          ((scannerCards || []) as { user_id: string; name: string }[]).forEach((c) => {
+            scannerNames[c.user_id] = c.name;
+          });
+        } catch (err: any) {
+          partialFailure = true;
+          console.error('Historique: échec du chargement des noms des scanners', {
+            name: err?.name,
+            message: err?.message,
+            code: err?.code,
+          });
+        }
+      }
 
-      setBookings(formattedBookings);
-    } catch (error) {
-      console.error('Erreur lors du chargement des réservations:', error);
-      toast.error('Échec du chargement de l\'historique des réservations');
+      const formatted: Booking[] = pageOrders.map((order) => ({
+        ...order,
+        tickets: (order.tickets || []).map((ticket: any) => ({
+          ...ticket,
+          isTransferred: ticket.id in transferStatusByTicket,
+          transferStatus: transferStatusByTicket[ticket.id] ?? null,
+          scanned_by_name: ticket.scanned_by ? scannerNames[ticket.scanned_by] : undefined,
+        })),
+      }));
+
+      setBookings((prev) => {
+        if (!append) return formatted;
+        const seen = new Set(prev.map((b) => b.id));
+        return [...prev, ...formatted.filter((b) => !seen.has(b.id))];
+      });
+      setHasMore(pageOrders.length === PAGE_SIZE);
+
+      if (partialFailure) {
+        toast.error('Certaines informations n\'ont pas pu être chargées. Réessayez plus tard.', {
+          id: 'booking-history-error',
+        });
+      }
+    } catch (error: any) {
+      console.error('Erreur lors du chargement des réservations:', {
+        name: error?.name,
+        message: error?.message,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint,
+      });
+      if (!append) setLoadFailed(true);
+      toast.error('Échec du chargement de l\'historique des réservations', {
+        id: 'booking-history-error',
+      });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -197,6 +247,23 @@ export default function BookingHistory() {
         <div className="grid place-items-center w-12 h-12 rounded-full bg-brand-50">
           <Loader className="h-5 w-5 animate-spin text-brand" />
         </div>
+      </div>
+    );
+  }
+
+  if (!bookings.length && loadFailed) {
+    return (
+      <div className="text-center py-14 px-4">
+        <h3 className="text-ink mb-2">Impossible de charger vos réservations</h3>
+        <p className="text-[13px] text-ink-mute max-w-sm mx-auto leading-relaxed mb-5">
+          Vérifiez votre connexion, puis réessayez.
+        </p>
+        <button
+          onClick={() => fetchBookings(0)}
+          className="inline-flex items-center gap-1.5 h-10 px-4 bg-brand hover:bg-brand-700 text-paper rounded-lg text-[13px] font-bold transition-colors shadow-card"
+        >
+          Réessayer
+        </button>
       </div>
     );
   }
@@ -250,7 +317,7 @@ export default function BookingHistory() {
           className="hidden sm:inline-block text-[11px] font-bold uppercase tracking-[0.08em] text-ink-mute tabular-nums flex-shrink-0"
           style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
         >
-          {String(bookings.length).padStart(2, '0')} COMMANDE{bookings.length > 1 ? 'S' : ''}
+          {String(bookings.length).padStart(2, '0')}{hasMore ? '+' : ''} COMMANDE{bookings.length > 1 ? 'S' : ''}
         </span>
       </div>
 
@@ -531,6 +598,19 @@ export default function BookingHistory() {
         })}
       </div>
 
+      {hasMore && (
+        <div className="flex justify-center pt-1">
+          <button
+            onClick={() => fetchBookings(bookings.length)}
+            disabled={loadingMore}
+            className="inline-flex items-center justify-center gap-1.5 h-10 px-5 border border-line bg-paper text-ink rounded-lg text-[13px] font-bold hover:border-brand/40 disabled:opacity-60 transition-colors"
+          >
+            {loadingMore && <Loader className="h-4 w-4 animate-spin" />}
+            Voir plus
+          </button>
+        </div>
+      )}
+
       {/* Transfer Ticket Modal */}
       {transferTicket && (
         <TransferTicketModal
@@ -540,7 +620,7 @@ export default function BookingHistory() {
           ticketTitle={transferTicket.ticketTitle}
           onTransferComplete={() => {
             setTransferTicket(null);
-            fetchBookings();
+            fetchBookings(0);
           }}
         />
       )}
