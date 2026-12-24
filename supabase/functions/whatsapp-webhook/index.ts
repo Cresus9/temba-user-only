@@ -32,7 +32,9 @@ import { checkVerifyHandshake, parseStatusUpdates, verifyMetaSignature } from ".
 import { META_MARKETING_STOPPED, parseInboundOptOuts } from "../_shared/whatsappPromo.ts";
 import { parseInboundMessages } from "./bookingCore.ts";
 import { bookingEnabled, handleBookingMessages } from "./bookingHandler.ts";
-import { makeReplySender, readReplySenderConfig } from "./whatsappClient.ts";
+import { makeImageUploader, makeReplySender, makeTyping, readReplySenderConfig } from "./whatsappClient.ts";
+import { renderTicketPng } from "./ticketImage.ts";
+import { chatTicketQrPayload, qrMatrix } from "./ticketQr.ts";
 
 /**
  * Marks a marketing contact as opted out. Only when the STOP (or the failed send) is newer than the
@@ -134,9 +136,14 @@ Deno.serve(async (req) => {
         if (!senderConfig) {
           console.error("[whatsapp-webhook] booking: WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID missing");
         } else {
+          const runtime = (globalThis as any).EdgeRuntime;
           await handleBookingMessages(payload, {
             supabase,
             send: makeReplySender(senderConfig),
+            typing: makeTyping(senderConfig),
+            uploadImage: makeImageUploader(senderConfig),
+            renderTicket: ({ id, ...ticket }) => renderTicketPng({ ...ticket, qr: qrMatrix(chatTicketQrPayload(id)) }),
+            background: typeof runtime?.waitUntil === "function" ? (job) => runtime.waitUntil(job) : undefined,
             supabaseUrl: Deno.env.get("SUPABASE_URL")!,
             serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
           });

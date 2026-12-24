@@ -84,7 +84,7 @@ function harness(opts: Partial<Harness> = {}): Harness {
     payments: [],
     events: opts.events ?? [bobo, cine, old, closedSales],
     outcome: opts.outcome ?? { kind: "started", orderId: "ord-1", paymentId: "pay-1" },
-    status: opts.status ?? { status: "pending", link: null, title: null },
+    status: opts.status ?? { status: "pending", title: null },
     tiers: opts.tiers ?? {
       "ev-bobo": [
         { id: "tt-std", name: "Entrée Standard", price: 1000, original: 3000, available: 100, maxPerOrder: null },
@@ -206,8 +206,12 @@ describe("event listing and deep links", () => {
     const r = await reduceBooking(emptySession(WA), text("bobo"), h.deps);
     expect(r.session.event_id).toBe("ev-bobo");
     expect(r.session.step).toBe("choose_date");
-    expect(r.replies[0].type).toBe("list");
-    expect((r.replies[0] as any).rows.map((x: any) => x.id)).toEqual(["bk:date:bd-26", "bk:date:bd-27"]);
+    expect(r.replies[0].type).toBe("buttons");
+    expect((r.replies[0] as any).buttons).toEqual([
+      { id: "bk:date:bd-26", title: "sam. 26 déc. · 20h" },
+      { id: "bk:date:bd-27", title: "dim. 27 déc. · 20h" },
+      { id: "bk:menu", title: "Autres événements" },
+    ]);
   });
   it("'menu' lists events", async () => {
     const h = harness();
@@ -222,6 +226,8 @@ describe("multi-date events", () => {
     const h = harness();
     let r = await run(h, emptySession(WA), [tap("bk:event:ev-cine")]);
     expect(r.session.step).toBe("choose_day");
+    expect((r.replies[0] as any).buttons[0]).toEqual({ id: "bk:open:ev-cine", title: "Voir les dates" });
+    r = await run(h, r.session, [tap("bk:open:ev-cine")]);
     expect((r.replies[0] as any).rows[0].id).toMatch(/^bk:day:2026-12-/);
     r = await run(h, r.session, [tap("bk:day:2026-12-26")]);
     expect(r.session.step).toBe("choose_date");
@@ -342,12 +348,12 @@ describe("payment status check", () => {
     const r = await toPhoneConfirm(h);
     return await run(h, r.session, [tap("bk:phone:wa")]);
   }
-  it("completed: confirmation with the ticket link", async () => {
-    const h = harness({ status: { status: "completed", link: "https://tembas.com/t/abc", title: "Festival Bobo Ambiance" } });
+  it("completed: hands the order over to ticket delivery", async () => {
+    const h = harness({ status: { status: "completed", title: "Festival Bobo Ambiance" } });
     const w = await waiting(h);
-    const r = await run(h, w.session, [tap("bk:check", "Vérifier mon paiement")]);
-    expect(bodyOf(r.replies[0])).toContain("https://tembas.com/t/abc");
-    expect(r.session.step).toBe("idle");
+    const r = await reduceBooking(w.session, tap("bk:check", "Vérifier paiement"), h.deps);
+    expect(r.replies).toEqual([]);
+    expect(r.watch).toEqual({ mode: "ready", orderId: "ord-1" });
   });
   it("pending: keeps the check button", async () => {
     const h = harness();
@@ -357,7 +363,7 @@ describe("payment status check", () => {
     expect((r.replies[0] as any).buttons[0].id).toBe("bk:check");
   });
   it("failed: offers retry", async () => {
-    const h = harness({ status: { status: "failed", link: null, title: null } });
+    const h = harness({ status: { status: "failed", title: null } });
     const w = await waiting(h);
     const r = await run(h, w.session, [tap("bk:check")]);
     expect((r.replies[0] as any).buttons.map((b: any) => b.id)).toContain("bk:retry");
