@@ -4,12 +4,14 @@ import type { CatalogArtist, CatalogShow } from '../../services/laCatalog';
 import { whenLabel } from '../../utils/eventDisplay';
 import { eventPublicPath } from '../../utils/eventPath';
 import { ticketNameFr } from '../../utils/labels';
-import { showPriceLine, showTiers } from '../../utils/artistPage';
+import { showTiers } from '../../utils/artistPage';
+import { useShowPriceLine } from '../events/EventCardPrice';
+import PromoExtras from '../events/PromoExtras';
 import { DateBlock } from './ArtistShows';
 
 /** Sticky "Prochain concert" card, desktop right column. */
 export function NextShowCard({ show }: { show: CatalogShow }) {
-  const price = showPriceLine(show);
+  const price = useShowPriceLine(show);
   const tiers = showTiers(show, ticketNameFr);
   return (
     <div className="rounded-2xl border border-line bg-white p-6 shadow-[0_8px_28px_rgba(3,6,30,0.08)]">
@@ -75,13 +77,14 @@ export function NoNextCard({ artist }: { artist: CatalogArtist }) {
 
 /** Sticky bottom bar, phones and tablets. Same data as the card. */
 export function NextShowBar({ show }: { show: CatalogShow }) {
-  const price = showPriceLine(show);
+  const price = useShowPriceLine(show);
   return (
     <div className="sticky bottom-0 z-40 border-t border-line bg-white px-4 py-3 shadow-[0_-6px_20px_rgba(3,6,30,0.08)] lg:hidden">
       <div className="mx-auto flex max-w-[640px] items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14px] font-bold leading-5 text-ink">{whenLabel(show.event, show.span)}</p>
           <p className="text-[12px] font-medium leading-4 text-ink-3">{price.soon ? 'Vente pas encore ouverte' : price.label}</p>
+          {price.promo ? <PromoExtras promo={price.promo} currency={show.event.currency} compact className="mt-0.5" /> : null}
         </div>
         <Link to={eventPublicPath(show.event)} className="inline-flex h-12 shrink-0 items-center gap-2 rounded-lg bg-brand px-4 text-[15px] font-semibold text-white sm:px-5">
           Voir l’événement <ArrowRight size={18} className="hidden sm:block" />

@@ -30,7 +30,7 @@ import {
   readUrlAuthMethod,
   readStoredAuthMethod,
 } from '../utils/authMethod';
-import { eventPricePresentation } from '../utils/labels';
+import { LoginNextPrice } from '../components/events/EventCardPrice';
 
 type LoginMethod = 'email' | 'phone';
 
@@ -364,7 +364,7 @@ export default function Login() {
               <span>
                 <span className="block text-[12.5px] font-semibold text-brand">Prochainement · {formatCalendarDate(nextEvent.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
                 <span className="mt-0.5 block font-display text-[16px] font-bold">{nextEvent.title}</span>
-                <span className="mt-0.5 block text-[13px] text-ink-3">{shortPlace(nextEvent.location, nextEvent.city).label} · {eventPricePresentation(nextEvent).label}</span>
+                <span className="mt-0.5 block text-[13px] text-ink-3">{shortPlace(nextEvent.location, nextEvent.city).label} · <LoginNextPrice event={nextEvent} /></span>
               </span>
             </Link>
           )}

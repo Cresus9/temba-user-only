@@ -34,6 +34,7 @@ import CinemaTicketPanel from '../components/events/CinemaTicketPanel';
 import { loadCinema } from '../services/cinemaService';
 import { durationLabel, fcfa, lowestPrice, type FilmDetails, type Seance } from '../utils/cinema';
 import DisplayCard from '../components/events/DisplayCard';
+import { DetailHeroPrice } from '../components/events/EventCardPrice';
 import AppBand from '../components/design/AppBand';
 import OpenInAppBanner from '../components/events/OpenInAppBanner';
 import { useEventSchedule } from '../hooks/useEventSchedule';
@@ -663,7 +664,7 @@ export default function EventDetails() {
               <p className="mt-4 text-[18px] font-semibold !text-white">
                 {ticketsPending
                   ? <span className="inline-block h-5 w-36 animate-pulse rounded bg-white/20" aria-hidden />
-                  : (cinemaPriceLine || heroPriceLine(event, mode))}
+                  : cinemaPriceLine || <DetailHeroPrice event={event} mode={mode} fallback={heroPriceLine(event, mode)} />}
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><WhatsappLogo size={16} /> Partager</button>

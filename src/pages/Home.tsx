@@ -30,7 +30,7 @@ import { type QuickFilterState } from '../components/events/QuickFilters';
 import { useEventSchedule } from '../hooks/useEventSchedule';
 import { shortPlace } from '../utils/eventGeo';
 import { formatCalendarDate, formatEventTime } from '../utils/formatters';
-import { eventPricePresentation } from '../utils/labels';
+import { FeaturedHeroPrice } from '../components/events/EventCardPrice';
 import { eventPublicPath } from '../utils/eventPath';
 import { dedupeEvents } from '../utils/eventDisplay';
 import { selectHomeHeroEvents } from '../utils/homeFeed';
@@ -257,7 +257,7 @@ export default function Home() {
                         <p className="mt-2 text-[13px] font-semibold text-brand">{event.is_permanent ? 'Ouvert tous les jours' : `${formatCalendarDate(event.date, { weekday: 'short', day: 'numeric', month: 'short' }, event.timezone)}${formatEventTime(event.time) ? ` · ${formatEventTime(event.time)}` : ''}`}</p>
                         <p className="mt-1 font-display text-[17px] font-bold leading-tight min-[1100px]:text-[22px]">{event.title}</p>
                         <p className="mt-1 text-[12.5px] text-ink-3 min-[1100px]:text-[13.5px]">{shortPlace(event.location, event.city).label}</p>
-                        <p className="mt-auto pt-2 text-[14px] font-semibold">{eventPricePresentation(event).label}</p>
+                        <FeaturedHeroPrice event={event} />
                         <span className="mt-3 hidden h-[42px] items-center justify-center rounded-[10px] bg-brand text-[14.5px] font-semibold text-white min-[1100px]:inline-flex">Voir l’événement <ArrowRight size={16} /></span>
                       </div>
                     </Link>
