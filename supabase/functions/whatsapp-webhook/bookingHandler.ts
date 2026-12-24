@@ -7,8 +7,10 @@
  * the webhook's answer to Meta for the existing features.
  *
  * Reads: events, event_dates, ticket_types, get_effective_prices, orders, payments, ticket_links.
- * Writes: whatsapp_booking_sessions only. Orders and payments are created by the existing
+ * Writes: whatsapp_booking_sessions, the WhatsApp fields of the new guest order, and its guest_orders
+ * row (buyer name and contact number). Orders and payments are created by the existing
  * create-pawapay-payment (create_order: true), which also holds stock and checks prices.
+ * Tickets are sent by ticketChat.ts.
  */
 import {
   COPY,
@@ -18,21 +20,27 @@ import {
   isOptOutKeyword,
   normalizeBfMsisdn,
   parseInboundMessages,
+  parseOtp,
   rememberMessageId,
   reduceBooking,
   sellableTicketTypes,
   textMessage,
   upcomingDates,
+  waIdToE164,
   type DateRow,
   type EngineDeps,
   type EventRow,
+  type FromPrice,
   type InboundMessage,
+  type OutMessage,
   type PaymentOutcome,
   type PaymentStatus,
   type Session,
   type Step,
   type Tier,
+  type Watch,
 } from "./bookingCore.ts";
+import { watchPayment, type ChatDeps } from "./ticketChat.ts";
 import type { ReplySender } from "./whatsappClient.ts";
 
 export const SESSIONS_TABLE = "whatsapp_booking_sessions";
@@ -44,6 +52,13 @@ export type BookingDeps = {
   supabaseUrl: string;
   serviceRoleKey: string;
   now?: () => number;
+  sleep?: ChatDeps["sleep"];
+  renderTicket?: ChatDeps["renderTicket"];
+  uploadImage?: ChatDeps["uploadImage"];
+  /** Marks the message read and shows "typing" while the payment is checked. */
+  typing?: (messageId: string) => Promise<void>;
+  /** EdgeRuntime.waitUntil: keeps working after the answer to Meta. Without it the watch is awaited. */
+  background?: (job: Promise<unknown>) => void;
 };
 
 /** On unless WHATSAPP_BOOKING_ENABLED is exactly "false". */
@@ -51,7 +66,7 @@ export function bookingEnabled(env: (name: string) => string | undefined): boole
   return String(env("WHATSAPP_BOOKING_ENABLED") ?? "").trim().toLowerCase() !== "false";
 }
 
-const EVENT_COLUMNS = "id, slug, title, date, time, city, location, status, is_permanent, deleted_at, ticket_types(id, name, price, available, max_per_order, sales_enabled)";
+const EVENT_COLUMNS = "id, slug, title, date, time, city, location, venue, image_url, status, is_permanent, deleted_at, ticket_types(id, name, price, available, max_per_order, sales_enabled)";
 const DATE_COLUMNS = "id, event_id, date, start_time, end_time, status";
 
 function rowToSession(phone: string, row: any): Session {
@@ -157,9 +172,25 @@ export function classifyPaymentResponse(httpStatus: number, body: any): PaymentO
   return { kind: "error", message };
 }
 
-/** Body for create-pawapay-payment. Never includes buyer_email, so the ticket is delivered on WhatsApp. */
+/**
+ * Guest e-mail for a WhatsApp booking: "<payer digits>@temba.temp".
+ *
+ * orders has CHECK order_user_or_guest_check: a guest order (user_id null) needs a non-null
+ * guest_email, and create-pawapay-payment stores buyer_email as guest_email. Without it the
+ * insert fails (23514), which is what broke the first live WhatsApp payment on 2026-12-24.
+ * "@temba.temp" is Temba's placeholder domain: finalize-order treats it as "no real e-mail",
+ * so the paid ticket goes out on WhatsApp (to the payment phone) and no e-mail is attempted.
+ */
+export function guestPlaceholderEmail(phone: unknown): string | null {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  return digits.length >= 8 ? digits + "@temba.temp" : null;
+}
+
+/** Body for create-pawapay-payment. buyer_email is the @temba.temp placeholder, so the ticket is delivered on WhatsApp. */
 export function buildPaymentBody(req: Parameters<EngineDeps["createPayment"]>[0]): Record<string, unknown> {
+  const guestEmail = guestPlaceholderEmail(req.phone);
   return {
+    ...(guestEmail ? { buyer_email: guestEmail } : {}),
     create_order: true,
     event_id: req.eventId,
     ...(req.eventDateId ? { event_date_id: req.eventDateId } : {}),
@@ -172,6 +203,94 @@ export function buildPaymentBody(req: Parameters<EngineDeps["createPayment"]>[0]
     price_mode: "effective",
     description: req.description,
     ...(req.otp ? { preAuthorisationCode: req.otp } : {}),
+  };
+}
+
+/**
+ * Record that the order came from a WhatsApp chat: whatsapp_opt_in = true and whatsapp_phone =
+ * the buyer's WhatsApp number in E.164 ("+226XXXXXXXX", "+1XXXXXXXXXX").
+ * create-pawapay-payment does not write these columns. Best effort: never fails the payment.
+ * For guest orders finalize-order picks the payment (payer) phone first, so this matters when
+ * the payer number differs from the WhatsApp number only as a fallback / record.
+ */
+export async function markOrderWhatsAppBuyer(supabase: any, orderId: string, buyerWhatsApp: unknown): Promise<void> {
+  try {
+    const phone = waIdToE164(buyerWhatsApp); // any country: diaspora buyers pay with a Burkina number
+    if (!phone) return;
+    const { error } = await supabase
+      .from("orders")
+      .update({ whatsapp_opt_in: true, whatsapp_phone: phone })
+      .eq("id", orderId)
+      .is("user_id", null);
+    if (error) console.error("[whatsapp-booking] order whatsapp fields not saved:", error.message);
+  } catch (err) {
+    console.error("[whatsapp-booking] order whatsapp fields not saved:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Name and contact number of the buyer, in guest_orders like the web guest checkout. finalize-order,
+ * the ticket link page and claim-guest-orders read it: an account created with this phone gets the
+ * ticket in « Mes billets ». Best effort: never fails the payment.
+ */
+export async function saveGuestBuyer(supabase: any, orderId: string, buyer: { name?: string | null; phone?: string | null; email: string | null }): Promise<void> {
+  if (!buyer.email || (!buyer.name && !buyer.phone)) return;
+  try {
+    const { data } = await supabase.from("guest_orders").select("id").eq("order_id", orderId).limit(1).maybeSingle();
+    const row = { name: buyer.name || null, phone: buyer.phone || null };
+    const { error } = data?.id
+      ? await supabase.from("guest_orders").update(row).eq("id", data.id)
+      : await supabase.from("guest_orders").insert({ order_id: orderId, email: buyer.email, ...row });
+    if (error) console.error("[whatsapp-booking] buyer name not saved:", error.message);
+  } catch (err) {
+    console.error("[whatsapp-booking] buyer name not saved:", err instanceof Error ? err.message : err);
+  }
+}
+
+const MAX_POSTER_BYTES = 5 * 1024 * 1024;
+const posterCache = new Map<string, { at: number; url: string | null }>();
+
+/**
+ * Poster for a WhatsApp image header. Meta accepts only JPEG or PNG up to 5 MB and drops the whole
+ * message later when the file is anything else (several events use WebP), so the type is checked first.
+ * Otherwise the site's own JPEG version of the same poster (tembas.com/og/e/<slug>), otherwise null.
+ */
+export async function whatsappPosterUrl(event: EventRow, fetchFn: (input: string, init?: any) => Promise<Response> = fetch): Promise<string | null> {
+  const raw = String(event.image_url ?? "").trim();
+  if (!/^https:\/\/\S+$/i.test(raw)) return null;
+  const hit = posterCache.get(raw);
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.url;
+  const usable = async (url: string, ms: number) => {
+    try {
+      const res = await fetchFn(url, { method: "HEAD", signal: AbortSignal.timeout(ms) });
+      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      return res.ok && ["image/jpeg", "image/png"].includes(type) && Number(res.headers.get("content-length") ?? 0) <= MAX_POSTER_BYTES;
+    } catch {
+      return false;
+    }
+  };
+  let url: string | null = null;
+  if (await usable(raw, 2500)) url = raw;
+  else {
+    const site = "https://tembas.com/og/e/" + encodeURIComponent(String(event.slug || event.id));
+    if (await usable(site, 5000)) url = site;
+  }
+  if (url) posterCache.set(raw, { at: Date.now(), url });
+  return url;
+}
+
+/** Row of the event_from_prices view, or null when there is no real price. */
+export function readFromPrice(row: any): FromPrice | null {
+  const price = Number(row?.from_price);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const original = Number(row?.from_original_price);
+  const percent = Number(row?.from_discount_percent);
+  const promo = row?.has_promo === true && original > price && percent >= 1 && percent <= 99;
+  return {
+    price: Math.round(price),
+    original: promo ? Math.round(original) : null,
+    percent: promo ? Math.floor(percent) : null,
+    endsAt: promo && typeof row.promo_ends_at === "string" ? row.promo_ends_at : null,
   };
 }
 
@@ -210,6 +329,15 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
       return data as EventRow;
     },
     listDates: datesFor,
+    posterUrl: (event) => whatsappPosterUrl(event, fetchFn),
+    fromPrice: async (eventId) => {
+      const { data } = await supabase
+        .from("event_from_prices")
+        .select("from_price, from_original_price, from_discount_percent, promo_ends_at, has_promo")
+        .eq("event_id", eventId)
+        .maybeSingle();
+      return readFromPrice(data);
+    },
     listTiers: async (eventId, eventDateId) => {
       const { data, error } = await supabase
         .from("ticket_types")
@@ -250,6 +378,12 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
         const body = await res.json().catch(() => ({}));
         const outcome = classifyPaymentResponse(res.status, body);
         console.log("[whatsapp-booking] payment", outcome.kind, res.status);
+        if (outcome.kind === "started" && outcome.orderId) {
+          await Promise.all([
+            markOrderWhatsAppBuyer(supabase, outcome.orderId, req.buyerWhatsApp ?? req.phone),
+            saveGuestBuyer(supabase, outcome.orderId, { name: req.buyerName, phone: req.contactPhone, email: guestPlaceholderEmail(req.phone) }),
+          ]);
+        }
         return outcome;
       } catch (err) {
         console.error("[whatsapp-booking] payment call failed:", err instanceof Error ? err.message : err);
@@ -257,7 +391,7 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
       }
     },
     paymentStatus: async (orderId, paymentId) => {
-      const none: PaymentStatus = { status: "none", link: null, title: null };
+      const none: PaymentStatus = { status: "none", title: null };
       try {
         let order: any = null;
         if (orderId) {
@@ -271,6 +405,7 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
         } else if (paymentId) {
           const { data } = await supabase.from("payments").select("id, status, order_id").eq("id", paymentId);
           payments = data ?? [];
+          orderId = payments[0]?.order_id ?? null;
         }
         if (!order && !payments.length) return none;
         let title: string | null = null;
@@ -281,21 +416,16 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
         const orderStatus = String(order?.status ?? "").toUpperCase();
         const payStatuses = payments.map((p) => String(p?.status ?? "").toLowerCase());
         if (orderStatus === "COMPLETED" || orderStatus === "PAID" || payStatuses.includes("completed") || payStatuses.includes("success")) {
-          let link: string | null = null;
-          if (order?.id) {
-            const { data } = await supabase.from("ticket_links").select("token, expires_at, revoked_at").eq("order_id", order.id).is("revoked_at", null).maybeSingle();
-            if (data?.token && (!data.expires_at || Date.parse(data.expires_at) > now())) link = "https://tembas.com/t/" + data.token;
-          }
-          return { status: "completed", link, title };
+          return { status: "completed", title, orderId };
         }
-        if (["CANCELLED", "FAILED", "EXPIRED", "REFUNDED"].includes(orderStatus)) return { status: "failed", link: null, title };
+        if (["CANCELLED", "FAILED", "EXPIRED", "REFUNDED"].includes(orderStatus)) return { status: "failed", title };
         if (payStatuses.length && payStatuses.every((p) => ["failed", "cancelled", "canceled", "rejected"].includes(p))) {
-          return { status: "failed", link: null, title };
+          return { status: "failed", title };
         }
-        return { status: "pending", link: null, title };
+        return { status: "pending", title };
       } catch (err) {
         console.error("[whatsapp-booking] status check failed:", err instanceof Error ? err.message : err);
-        return { status: "pending", link: null, title: null };
+        return { status: "pending", title: null };
       }
     },
   };
@@ -305,6 +435,18 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
  * Handle the inbound buyer messages of one webhook call. Returns how many messages were handled.
  * STOP / opt-out messages are left to the existing opt-out handling and get no booking reply.
  */
+/** Sends one reply. An event card whose poster is refused goes out again without it. */
+async function sendReply(deps: BookingDeps, phone: string, msg: OutMessage): Promise<void> {
+  try {
+    await deps.send(phone, msg);
+  } catch (err) {
+    console.error("[whatsapp-booking] reply failed:", err instanceof Error ? err.message : err);
+    if (msg.type !== "buttons" || msg.header?.type !== "image") return;
+    const { header: _poster, ...plain } = msg;
+    await deps.send(phone, plain).catch((e) => console.error("[whatsapp-booking] reply without poster failed:", e instanceof Error ? e.message : e));
+  }
+}
+
 export async function handleBookingMessages(payload: any, deps: BookingDeps): Promise<number> {
   const messages = parseInboundMessages(payload).filter((m) => !isOptOutKeyword(m.text));
   if (!messages.length) return 0;
@@ -327,11 +469,14 @@ export async function handleBookingMessages(payload: any, deps: BookingDeps): Pr
     let exists = loaded.exists;
     for (const m of list) {
       if (alreadyProcessed(session.processed_message_ids, m.id)) continue;
-      let replies;
+      let replies: OutMessage[];
+      let watch: Watch | undefined;
+      if (deps.typing && session.step === "orange_otp" && parseOtp(m.text)) deps.typing(m.id).catch(() => {});
       try {
         const result = await reduceBooking(session, m, engine);
         session = result.session;
         replies = result.replies;
+        watch = result.watch;
       } catch (err) {
         console.error("[whatsapp-booking] flow failed:", err instanceof Error ? err.message : err);
         replies = [textMessage(COPY.unavailable)];
@@ -340,11 +485,15 @@ export async function handleBookingMessages(payload: any, deps: BookingDeps): Pr
       // Save (including the message id) before replying, so a Meta retry of this message is a no-op.
       const saved = await saveSession(deps.supabase, session, exists);
       if (saved) exists = true;
-      for (const r of replies) {
-        try {
-          await deps.send(phone, r);
-        } catch (err) {
-          console.error("[whatsapp-booking] reply failed:", err instanceof Error ? err.message : err);
+      for (const r of replies) await sendReply(deps, phone, r);
+      if (watch) {
+        // The session row is keyed by session.phone; WhatsApp replies go to the same number.
+        const job = watchPayment(deps, engine, session.phone, watch, Boolean(deps.background));
+        if (deps.background) deps.background(job);
+        else {
+          await job;
+          const fresh = await loadSession(deps.supabase, session.phone);
+          if (fresh) session = fresh.session;
         }
       }
       handled++;

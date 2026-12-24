@@ -11,6 +11,7 @@
  * - the booking state machine: reduceBooking(session, input, deps) -> { session, replies }
  */
 import { isOptOutKeyword } from "../_shared/whatsappPromo.ts";
+import { normalizeE164 } from "../_shared/whatsappPhone.ts";
 
 export const SITE_ORIGIN = "https://tembas.com";
 export const SUPPORT_WHATSAPP_DISPLAY = "+226 74 75 08 15";
@@ -19,6 +20,14 @@ export const MAX_LIST_ROWS = 10;
 export const MAX_PROCESSED_IDS = 50;
 export const MAX_QUANTITY = 10;
 export const LISTING_GRACE_MS = 12 * 60 * 60 * 1000;
+/** Meta limits. Reply buttons longer than 20 characters are cut by WhatsApp. */
+export const MAX_BUTTON_TITLE = 20;
+export const MAX_INTERACTIVE_BODY = 1024;
+/** Live store pages of the buyer app: same links as src/config/appLinks.ts. */
+export const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=app.rork.temba";
+export const APP_STORE_URL = "https://apps.apple.com/app/temba/id6748848506";
+/** A ticket delivery that did not finish within this time may be started again. */
+export const DELIVERY_LEASE_MS = 60 * 1000;
 /** A session left untouched for this long starts again from the menu. */
 export const SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -31,8 +40,11 @@ export type Step =
   | "choose_quantity"
   | "confirm_phone"
   | "enter_phone"
+  | "edit_name"
+  | "edit_contact"
   | "orange_otp"
   | "awaiting_payment"
+  | "delivering"
   | "support";
 
 export type Provider = "orange-money-bf" | "moov-money";
@@ -244,6 +256,36 @@ export function formatLocalPhone(msisdn: unknown): string {
   return d.slice(3).replace(/(\d{2})(?=\d)/g, "$1 ");
 }
 
+/** Any number for display: "+226 70 12 34 56", "+1 917 403 8532", otherwise "+<digits>". */
+export function formatContactPhone(raw: unknown): string {
+  const d = String(raw ?? "").replace(/\D/g, "");
+  if (!d) return "";
+  if (/^226\d{8}$/.test(d)) return "+226 " + formatLocalPhone(d);
+  const us = /^1(\d{3})(\d{3})(\d{4})$/.exec(d);
+  if (us) return "+1 " + us[1] + " " + us[2] + " " + us[3];
+  const fr = /^33(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(d);
+  if (fr) return "+33 " + fr.slice(1).join(" ");
+  return "+" + d;
+}
+
+/** WhatsApp sender id (always with its country code, no "+") -> E.164. */
+export function waIdToE164(waId: unknown): string | null {
+  const d = String(waId ?? "").replace(/\D/g, "");
+  return d.length === 8 ? normalizeE164(d) : normalizeE164("+" + d);
+}
+
+/** Buyer name from WhatsApp or typed: plain text without emoji, 2 letters at least, 60 characters at most. */
+export function cleanBuyerName(raw: unknown): string | null {
+  const s = String(raw ?? "")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{M}\p{Zs}'’.-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s'’.-]+|[\s'’-]+$/g, "")
+    .slice(0, 60)
+    .trim();
+  return (s.match(/\p{L}/gu) ?? []).length >= 2 ? s : null;
+}
+
 /** Looks like the buyer typed a phone number (at least 8 digits, mostly digits). */
 export function looksLikePhone(text: unknown): boolean {
   const s = String(text ?? "").trim();
@@ -365,6 +407,8 @@ export type EventRow = {
   time?: string | null;
   city?: string | null;
   location?: string | null;
+  venue?: string | null;
+  image_url?: string | null;
   status?: string | null;
   is_permanent?: boolean | null;
   deleted_at?: string | null;
@@ -483,16 +527,23 @@ export function dateLabel(d: DateOption, withDay = true): string {
 
 export type Button = { id: string; title: string };
 export type ListRow = { id: string; title: string; description?: string };
+export type Header = { type: "image"; link: string } | { type: "text"; text: string };
 export type OutMessage =
   | { type: "text"; body: string }
-  | { type: "buttons"; body: string; buttons: Button[] }
+  | { type: "buttons"; body: string; buttons: Button[]; header?: Header }
+  | { type: "image"; mediaId: string; caption: string }
   | { type: "list"; body: string; button: string; rows: ListRow[]; sectionTitle?: string };
 
 export function textMessage(body: string): OutMessage {
   return { type: "text", body };
 }
-export function buttonsMessage(body: string, buttons: Button[]): OutMessage {
-  return { type: "buttons", body, buttons: buttons.slice(0, 3).map((b) => ({ id: b.id, title: truncate(b.title, 20) })) };
+export function buttonsMessage(body: string, buttons: Button[], header?: Header): OutMessage {
+  return {
+    type: "buttons",
+    body,
+    buttons: buttons.slice(0, 3).map((b) => ({ id: b.id, title: truncate(b.title, MAX_BUTTON_TITLE) })),
+    ...(header ? { header } : {}),
+  };
 }
 export function listMessage(body: string, button: string, rows: ListRow[], sectionTitle?: string): OutMessage {
   return {
@@ -512,13 +563,18 @@ export function listMessage(body: string, button: string, rows: ListRow[], secti
 export function buildOutgoingPayload(to: string, msg: OutMessage): Record<string, unknown> {
   const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
   if (msg.type === "text") return { ...base, type: "text", text: { preview_url: false, body: msg.body.slice(0, 4096) } };
+  if (msg.type === "image") {
+    return { ...base, type: "image", image: { id: msg.mediaId, caption: msg.caption.slice(0, 1024) } };
+  }
   if (msg.type === "buttons") {
+    const h = msg.header;
     return {
       ...base,
       type: "interactive",
       interactive: {
         type: "button",
-        body: { text: msg.body.slice(0, 1024) },
+        ...(h ? { header: h.type === "image" ? { type: "image", image: { link: h.link } } : { type: "text", text: truncate(h.text, 60) } } : {}),
+        body: { text: msg.body.slice(0, MAX_INTERACTIVE_BODY) },
         action: { buttons: msg.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) },
       },
     };
@@ -528,7 +584,7 @@ export function buildOutgoingPayload(to: string, msg: OutMessage): Record<string
     type: "interactive",
     interactive: {
       type: "list",
-      body: { text: msg.body.slice(0, 1024) },
+      body: { text: msg.body.slice(0, MAX_INTERACTIVE_BODY) },
       action: {
         button: msg.button,
         sections: [{ ...(msg.sectionTitle ? { title: truncate(msg.sectionTitle, 24) } : {}), rows: msg.rows }],
@@ -547,6 +603,14 @@ export const BTN = {
   RETRY_PAY: "bk:retry",
   CHANGE_PHONE: "bk:phone:change",
   RESUME: "bk:resume",
+  CONFIRM_PAY: "bk:confirm",
+  EDIT_NAME: "bk:edit:name",
+  EDIT_NUMBERS: "bk:edit:numbers",
+  EDIT_CONTACT: "bk:edit:contact",
+  EDIT_PAYER: "bk:edit:payer",
+  BACK_RECAP: "bk:recap",
+  /** + event id: goes on from the event card. */
+  OPEN: "bk:open:",
 } as const;
 
 // ───────────────────────────── French copy (vous) ─────────────────────────────
@@ -575,17 +639,32 @@ export const COPY = {
     tier + " : " + unit + " par billet.\n\nCombien de billets souhaitez-vous ? Touchez un bouton ou envoyez un nombre" +
     (max < 3 ? "." : " (1 à " + max + ")."),
   badQuantity: (max: number) => "Indiquez un nombre de billets entre 1 et " + max + ", ou touchez un bouton.",
-  confirmPhone: (summary: string, phone: string, op: Operator) =>
-    summary + "\n\nPaiement avec votre numéro WhatsApp " + phone + (op ? " (" + operatorLabel(op) + ")" : "") + " ?",
-  useThisNumber: "Oui, ce numéro",
-  otherNumber: "Autre numéro",
+  recap: (summary: string, name: string | null, contact: string, payer: string | null, op: Operator) =>
+    summary +
+    "\n\nNom : " + (name || "à indiquer") +
+    "\nTéléphone : " + contact +
+    "\nPaiement : " + (payer ? payer + (op ? " (" + operatorLabel(op) + ")" : "") : "numéro Orange Money ou Moov Money demandé à l'étape suivante") +
+    "\n\nTout est correct ?",
+  confirmPay: "Confirmer et payer",
+  changeName: "Changer le nom",
+  changeNumber: "Changer le numéro",
+  whichNumber: (contact: string, payer: string | null) =>
+    "Quel numéro souhaitez-vous changer ?\n\nNuméro du billet : " + contact + "\nNuméro de paiement : " + (payer || "pas encore indiqué"),
+  contactNumber: "Numéro du billet",
+  payerNumber: "Numéro de paiement",
+  back: "Retour",
+  askName: "Envoyez le nom et le prénom à inscrire sur le billet.",
+  badName: "Ce nom n'est pas lisible. Envoyez le nom et le prénom en lettres, par exemple Awa Traoré.",
+  askContact: "Envoyez le numéro à associer au billet. Hors du Burkina, commencez par l'indicatif, par exemple +33 6 12 34 56 78.",
+  badContact: "Ce numéro n'est pas reconnu. Envoyez 8 chiffres pour le Burkina, ou commencez par + et l'indicatif du pays.",
+  seeDates: "Voir les dates",
+  chooseTicket: "Choisir mon billet",
+  otherEvents: "Autres événements",
+  priceSoon: "Prix bientôt disponible",
   askPhone: "Envoyez le numéro Orange Money ou Moov Money qui va payer (8 chiffres, ex. 70 12 34 56).",
   badPhone: "Ce numéro n'est pas reconnu. Envoyez un numéro du Burkina à 8 chiffres, par exemple 70 12 34 56.",
   telecel: "Les numéros Telecel ne sont pas encore acceptés. Envoyez un numéro Orange Money ou Moov Money.",
   unknownOperator: "Nous ne reconnaissons pas l'opérateur de ce numéro. Envoyez un numéro Orange Money ou Moov Money.",
-  waPhoneUnsupported: (phone: string, op: Operator) =>
-    "Votre numéro WhatsApp " + phone + (op === "TELECEL" ? " est un numéro Telecel, qui" : "") +
-    " ne peut pas payer par Mobile Money ici. Envoyez un numéro Orange Money ou Moov Money (8 chiffres).",
   moovStarted: (total: string, phone: string) =>
     "Demande de paiement de " + total + " envoyée au " + phone + " (Moov Money).\n\n" +
     "Validez avec votre code PIN Moov Money sur votre téléphone. Votre billet arrivera ici dès la confirmation.",
@@ -594,17 +673,33 @@ export const COPY = {
     "1. Composez " + orangeUssdCode(total.replace(/\D/g, "")) + " sur le téléphone du " + phone + ".\n" +
     "2. Envoyez-nous ici le code à 6 chiffres reçu.",
   badOtp: "Envoyez le code Orange Money à 6 chiffres, ou touchez « Recommencer ».",
-  orangeProcessing: "Code reçu, paiement en cours. Nous vous confirmons ici dès que c'est validé.",
+  stillProcessing: "Paiement en cours de validation. Votre billet arrivera ici automatiquement dès la confirmation.",
+  preparingTicket: "Paiement confirmé. Votre billet est en préparation et arrivera ici dans un instant.",
+  delivering: "Votre billet arrive dans un instant.",
   orangeRejected: (reason: string) =>
     reason + "\n\nComposez " + "{ussd}" + " pour obtenir un nouveau code, puis envoyez-le ici.",
-  checkPayment: "Vérifier mon paiement",
+  checkPayment: "Vérifier paiement",
   restart: "Recommencer",
   retry: "Réessayer",
   changePhone: "Changer de numéro",
-  paid: (title: string, link: string | null) =>
-    "Paiement confirmé. Merci, vos billets pour " + title + " sont prêts." +
-    (link ? "\n\nVos billets : " + link : "\n\nVos billets vous sont aussi envoyés ici sur WhatsApp."),
-  pending: "Votre paiement n'est pas encore confirmé. Si vous n'avez pas encore validé, faites-le sur votre téléphone, puis touchez « Vérifier mon paiement ».",
+  paid: (name: string | null, title: string, count: number) =>
+    "Paiement confirmé. Merci" + (name ? " " + name.split(" ")[0] : "") + ", " +
+    (count > 1 ? "voici vos " + count + " billets" : "voici votre billet") + " pour " + title + ".",
+  ticketLinkOnly: (count: number, link: string) =>
+    (count > 1 ? "Vos billets sont disponibles ici : " : "Votre billet est disponible ici : ") + link,
+  ticketCaption: (t: { index: number; total: number; title: string; tier: string; holder: string | null; when: string; link: string | null }) =>
+    (t.total > 1 ? "Billet " + t.index + "/" + t.total + " · " : "") + t.title +
+    "\n" + [t.tier, t.holder].filter(Boolean).join(" · ") +
+    (t.when ? "\n" + t.when : "") +
+    "\n\nPrésentez ce QR à l'entrée." +
+    (t.link ? "\nLien de secours : " + t.link : ""),
+  appInvite: (phone: string, count: number) =>
+    "Retrouvez aussi " + (count > 1 ? "vos billets" : "votre billet") + " dans l'application Temba :\n\n" +
+    "1. Téléchargez l'application\nAndroid : " + PLAY_STORE_URL + "\niPhone : " + APP_STORE_URL + "\n\n" +
+    "2. Créez votre compte ou connectez-vous avec le même numéro : " + phone + "\n\n" +
+    "3. Ouvrez « Mes billets »\n\n" +
+    "Une fois affichés, vos billets restent consultables sans connexion. Vous pouvez aussi en transférer un à un proche. Bon événement !",
+  pending: "Votre paiement n'est pas encore confirmé. Si vous n'avez pas encore validé, faites-le sur votre téléphone, puis touchez « Vérifier paiement ».",
   failed: "Le paiement n'a pas abouti. Vous pouvez réessayer ou changer de numéro.",
   noPaymentYet: "Aucun paiement en cours. Écrivez « menu » pour réserver un billet.",
   soldOut: "Désolé, il ne reste plus assez de billets pour cette demande. Choisissez une autre quantité ou un autre tarif.",
@@ -641,7 +736,14 @@ export type PaymentOutcome =
   | { kind: "invalid_otp"; message?: string | null }
   | { kind: "error"; message?: string | null };
 
-export type PaymentStatus = { status: "completed" | "pending" | "failed" | "none"; link: string | null; title: string | null };
+export type PaymentStatus = {
+  status: "completed" | "pending" | "failed" | "none";
+  title: string | null;
+  orderId?: string | null;
+};
+
+/** Live from-price of an event, from the event_from_prices view (same source as the web cards). */
+export type FromPrice = { price: number; original: number | null; percent: number | null; endsAt: string | null };
 
 export type EngineDeps = {
   now: () => number;
@@ -662,11 +764,26 @@ export type EngineDeps = {
     provider: Provider;
     otp?: string;
     description: string;
+    /** The buyer's WhatsApp number (session.phone), which can differ from the payer phone. */
+    buyerWhatsApp?: string;
+    /** Name and contact number confirmed in the recap (E.164). */
+    buyerName?: string | null;
+    contactPhone?: string | null;
   }) => Promise<PaymentOutcome>;
   paymentStatus: (orderId: string | null, paymentId: string | null) => Promise<PaymentStatus>;
+  /** Poster URL WhatsApp can display (public https JPEG or PNG), or null. */
+  posterUrl?: (event: EventRow) => Promise<string | null>;
+  fromPrice?: (eventId: string) => Promise<FromPrice | null>;
 };
 
-export type ReduceResult = { session: Session; replies: OutMessage[] };
+/**
+ * Work the handler does after the replies are sent: watch a started payment and send the ticket as soon
+ * as it exists. "otp": the buyer already approved, so stay quiet for a few seconds first.
+ * "push": the buyer was just told to approve on the phone. "ready": the payment is already completed.
+ */
+export type Watch = { mode: "otp" | "push" | "ready"; orderId: string };
+
+export type ReduceResult = { session: Session; replies: OutMessage[]; watch?: Watch };
 
 export function tierPriceLabel(t: Tier): string {
   return t.original && t.original > t.price ? formatFcfa(t.price) + " (au lieu de " + formatFcfa(t.original) + ")" : formatFcfa(t.price);
@@ -691,6 +808,69 @@ function resetSelection(s: Session): Session {
     payment_id: null,
     state: {},
   };
+}
+
+const CARRIED = ["buyer_name", "name_edited", "buyer_phone", "phone_edited", "last_delivered_order"] as const;
+
+/** Buyer details and the last delivered order survive every state reset. */
+export function carriedState(state: Record<string, any> | null | undefined): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const k of CARRIED) if (state?.[k] != null) out[k] = state[k];
+  return out;
+}
+
+/** Date for a reply button: "sam. 26 déc. · 16h", without the weekday when that is over 20 characters. */
+export function buttonDateLabel(d: DateOption): string {
+  const full = dateLabel(d);
+  if (full.length <= MAX_BUTTON_TITLE) return full;
+  return truncate(full.replace(/^\S+ /, ""), MAX_BUTTON_TITLE);
+}
+
+export function eventPlace(e: { venue?: string | null; location?: string | null; city?: string | null }): string {
+  const city = String(e.city ?? "").trim();
+  let place = String(e.venue || e.location || "").replace(/\s+/g, " ").trim();
+  if (!place) return city;
+  if (!city) return place;
+  const suffix = ", " + city;
+  if (place.toLowerCase().endsWith(suffix.toLowerCase())) place = place.slice(0, -suffix.length);
+  return normalizeText(place).includes(normalizeText(city)) ? place : place + ", " + city;
+}
+
+/** Real price line. An event without a real price is never called free. */
+export function fromPriceLine(p: FromPrice | null, tiers: Tier[]): string {
+  const paid = tiers.map((t) => t.price).filter((n) => n > 0);
+  if (!p || !(p.price > 0)) {
+    const low = tiers.filter((t) => t.price > 0).sort((a, b) => a.price - b.price)[0];
+    if (!low) return COPY.priceSoon;
+    const cut = low.original && low.original > low.price ? low.original : null;
+    p = { price: low.price, original: cut, percent: cut ? Math.floor((1 - low.price / cut) * 100) || null : null, endsAt: null };
+  }
+  const price = p.price;
+  const promo = p.original && p.original > price ? p : null;
+  const several = new Set(paid).size > 1;
+  const line = (promo || several ? "Dès " : "") + formatFcfa(price) + " CFA";
+  if (!promo) return line;
+  return line + " (au lieu de " + formatFcfa(p.original) + (promo.percent ? " · -" + promo.percent + " %" : "") + ")" +
+    (promo.endsAt ? "\nPromo jusqu'au " + promoEnd(promo.endsAt) : "");
+}
+
+function promoEnd(iso: string): string {
+  const at = new Date(iso); // full timestamp; Ouagadougou is UTC+0
+  if (Number.isNaN(at.getTime())) return "";
+  const day = at.toISOString().slice(0, 10);
+  return shortDay(day) + " à " + clockText(at.toISOString().slice(11, 16));
+}
+
+export function eventCardBody(e: EventRow, dates: DateOption[], p: FromPrice | null, tiers: Tier[]): string {
+  const days = [...new Set(dates.map((d) => d.day).filter(Boolean))].sort();
+  const times = [...new Set(dates.map((d) => clockText(d.start_time)).filter(Boolean))];
+  let when = "";
+  if (days.length === 1) when = longDay(days[0]);
+  else if (days.length === 2) when = shortDay(days[0]) + " et " + shortDay(days[1]);
+  else if (days.length > 2) when = "Du " + shortDay(days[0]) + " au " + shortDay(days[days.length - 1]);
+  if (when && times.length === 1) when += " · " + times[0];
+  const body = ["*" + truncate(e.title || "Événement", 200) + "*", when, truncate(eventPlace(e), 200)].filter(Boolean).join("\n");
+  return body + "\n\n" + fromPriceLine(p, tiers);
 }
 
 function eventWhen(e: EventRow, dates: DateOption[]): string {
@@ -759,7 +939,25 @@ async function afterDateChosen(s: Session, deps: EngineDeps, d: DateOption | nul
   return await showTiers({ ...s, event_date_id: d?.id ?? null, state: st }, deps);
 }
 
+/** Event card: real poster, dates, venue and live price. The session already waits for the next choice. */
 async function startEvent(s: Session, deps: EngineDeps, event: EventRow): Promise<ReduceResult> {
+  const next = await openEvent(s, deps, event);
+  if (next.session.step === "idle") return next;
+  const [dates, poster, price] = await Promise.all([
+    deps.listDates(event),
+    deps.posterUrl ? deps.posterUrl(event).catch(() => null) : null,
+    deps.fromPrice ? deps.fromPrice(event.id).catch(() => null) : null,
+  ]);
+  const tiers = await deps.listTiers(event.id, next.session.event_date_id);
+  const buttons: Button[] = next.session.step === "choose_date" && dates.length <= 2
+    ? dates.map((d, i) => ({ id: "bk:date:" + (d.id ?? "none:" + i), title: buttonDateLabel(d) }))
+    : [{ id: BTN.OPEN + event.id, title: next.session.step === "choose_tier" ? COPY.chooseTicket : COPY.seeDates }];
+  buttons.push({ id: BTN.MENU, title: COPY.otherEvents });
+  const header: Header = poster ? { type: "image", link: poster } : { type: "text", text: "Temba" };
+  return { session: next.session, replies: [buttonsMessage(eventCardBody(event, dates, price, tiers), buttons, header)] };
+}
+
+async function openEvent(s: Session, deps: EngineDeps, event: EventRow): Promise<ReduceResult> {
   const dates = await deps.listDates(event);
   const base: Session = { ...resetSelection(s), event_id: event.id, state: { event_title: String(event.title ?? "Événement") } };
   const plan = planDateSelection(dates);
@@ -786,33 +984,47 @@ async function startEvent(s: Session, deps: EngineDeps, event: EventRow): Promis
   };
 }
 
-function askPhoneConfirm(s: Session): ReduceResult {
-  const wa = normalizeBfMsisdn(s.phone);
-  const op = detectOperator(wa);
-  const summary = summaryLine(s);
-  if (!wa || !providerForOperator(op)) {
-    return {
-      session: { ...s, step: "enter_phone" },
-      replies: [textMessage(summary + "\n\n" + COPY.waPhoneUnsupported(formatLocalPhone(wa ?? s.phone), op))],
-    };
-  }
+/** Number that will pay: the one chosen in the recap, otherwise the WhatsApp number when it can pay. */
+function payerOf(s: Session): string | null {
+  const p = normalizeBfMsisdn(s.payer_phone) ?? normalizeBfMsisdn(s.phone);
+  return p && providerForOperator(detectOperator(p)) ? p : null;
+}
+
+function contactOf(s: Session): string {
+  return s.state?.buyer_phone || waIdToE164(s.phone) || "+" + s.phone;
+}
+
+/** Last check before payment: order, name, contact number and payment number, all editable. */
+function showRecap(s: Session, intro?: string): ReduceResult {
+  const payer = payerOf(s);
+  const body = COPY.recap(summaryLine(s), s.state?.buyer_name ?? null, formatContactPhone(contactOf(s)), payer ? formatLocalPhone(payer) : null, detectOperator(payer));
+  const state = { ...s.state };
+  delete state.payer_next;
   return {
-    session: { ...s, step: "confirm_phone" },
-    replies: [buttonsMessage(COPY.confirmPhone(summary, formatLocalPhone(wa), op), [
-      { id: BTN.USE_WA_PHONE, title: COPY.useThisNumber },
-      { id: BTN.OTHER_PHONE, title: COPY.otherNumber },
+    session: { ...s, step: "confirm_phone", state },
+    replies: [buttonsMessage((intro ? intro + "\n\n" : "") + body, [
+      { id: BTN.CONFIRM_PAY, title: COPY.confirmPay },
+      { id: BTN.EDIT_NAME, title: COPY.changeName },
+      { id: BTN.EDIT_NUMBERS, title: COPY.changeNumber },
     ])],
   };
 }
 
-function paymentButtons(): Button[] {
+async function confirmRecap(s: Session, deps: EngineDeps): Promise<ReduceResult> {
+  if (!s.state?.buyer_name) return { session: { ...s, step: "edit_name" }, replies: [textMessage(COPY.askName)] };
+  const payer = payerOf(s);
+  if (!payer) return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.askPhone)] };
+  return await startPayment(s, deps, payer);
+}
+
+export function paymentButtons(): Button[] {
   return [
     { id: BTN.CHECK, title: COPY.checkPayment },
     { id: BTN.RESTART, title: COPY.restart },
   ];
 }
 
-function retryButtons(): Button[] {
+export function retryButtons(): Button[] {
   return [
     { id: BTN.RETRY_PAY, title: COPY.retry },
     { id: BTN.CHANGE_PHONE, title: COPY.changePhone },
@@ -845,6 +1057,9 @@ async function startPayment(s: Session, deps: EngineDeps, payer: string, otp?: s
     amount: Number(s.total_amount ?? 0),
     phone: payer,
     provider,
+    buyerWhatsApp: s.phone,
+    buyerName: st.buyer_name ?? null,
+    contactPhone: contactOf(s),
     ...(otp ? { otp } : {}),
     description: ("Temba WhatsApp - " + String(st.event_title ?? "billets")).slice(0, 120),
   });
@@ -852,12 +1067,11 @@ async function startPayment(s: Session, deps: EngineDeps, payer: string, otp?: s
     case "started":
       return {
         session: { ...withPayer, step: "awaiting_payment", order_id: outcome.orderId, payment_id: outcome.paymentId },
-        replies: [buttonsMessage(
-          provider === "moov-money"
-            ? COPY.moovStarted(formatFcfa(s.total_amount), formatLocalPhone(payer))
-            : COPY.orangeProcessing + "\n\nSi vous avez validé, touchez « Vérifier mon paiement ».",
-          paymentButtons(),
-        )],
+        // Orange: the code is the approval, so the ticket (or the pending message) is the next thing sent.
+        replies: provider === "moov-money" || !outcome.orderId
+          ? [buttonsMessage(provider === "moov-money" ? COPY.moovStarted(formatFcfa(s.total_amount), formatLocalPhone(payer)) : COPY.stillProcessing, paymentButtons())]
+          : [],
+        ...(outcome.orderId ? { watch: { mode: otp ? "otp" as const : "push" as const, orderId: outcome.orderId } } : {}),
       };
     case "pre_auth_required":
       return {
@@ -904,12 +1118,13 @@ async function checkPayment(s: Session, deps: EngineDeps): Promise<ReduceResult>
     return { session: s, replies: [buttonsMessage(COPY.noPaymentYet, [{ id: BTN.MENU, title: "Voir les événements" }])] };
   }
   const res = await deps.paymentStatus(s.order_id, s.payment_id);
-  const title = res.title || String(s.state?.event_title ?? "votre événement");
-  if (res.status === "completed") {
-    return { session: { ...resetSelection(s), step: "idle" }, replies: [textMessage(COPY.paid(title, res.link))] };
+  const orderId = res.orderId ?? s.order_id;
+  if (res.status === "completed" && orderId) {
+    return { session: { ...s, step: "awaiting_payment", order_id: orderId }, replies: [], watch: { mode: "ready", orderId } };
   }
   if (res.status === "failed") {
-    return { session: { ...s, step: "awaiting_payment" }, replies: [buttonsMessage(COPY.failed, retryButtons())] };
+    // Forget the failed payment so « Réessayer » starts a new one.
+    return { session: { ...s, step: "awaiting_payment", order_id: null, payment_id: null }, replies: [buttonsMessage(COPY.failed, retryButtons())] };
   }
   return { session: s, replies: [buttonsMessage(COPY.pending, paymentButtons())] };
 }
@@ -920,6 +1135,15 @@ function isRestart(input: InboundMessage): boolean {
 
 /** Apply one inbound buyer message to the session. Pure apart from deps. */
 export async function reduceBooking(prev: Session, input: InboundMessage, deps: EngineDeps): Promise<ReduceResult> {
+  const state: Record<string, any> = { ...(prev.state || {}) };
+  const profile = cleanBuyerName(input.profileName);
+  if (profile && !state.name_edited) state.buyer_name = profile;
+  if (!state.phone_edited) state.buyer_phone = waIdToE164(prev.phone) ?? undefined;
+  const r = await reduceStep({ ...prev, state }, input, deps);
+  return { ...r, session: { ...r.session, state: { ...carriedState(state), ...r.session.state } } };
+}
+
+async function reduceStep(prev: Session, input: InboundMessage, deps: EngineDeps): Promise<ReduceResult> {
   let s: Session = { ...prev, state: { ...(prev.state || {}) } };
 
   // Session left too long: start over (keep dedup ids).
@@ -954,6 +1178,11 @@ export async function reduceBooking(prev: Session, input: InboundMessage, deps: 
     return { session: { ...resetSelection(s), step: "idle" }, replies: [textMessage(COPY.cancelled)] };
   }
 
+  if (s.step === "delivering" && id !== BTN.MENU && !isMenuKeyword(typed) && !id.startsWith("bk:event:")) {
+    if (Number.isFinite(updated) && deps.now() - updated < DELIVERY_LEASE_MS) return { session: s, replies: [textMessage(COPY.delivering)] };
+    return await checkPayment({ ...s, step: "awaiting_payment" }, deps); // the delivery was cut short: send again
+  }
+
   if (id === BTN.CHECK) return await checkPayment(s, deps);
 
   if (id === BTN.MENU || id === BTN.RESTART || isMenuKeyword(typed) || isRestart(input)) {
@@ -968,13 +1197,19 @@ export async function reduceBooking(prev: Session, input: InboundMessage, deps: 
   }
 
   // Pick an event (from the list, by number, or by keyword) at any selection step before payment.
-  const beforePayment = ["idle", "choose_event", "choose_day", "choose_date", "choose_tier", "choose_quantity", "confirm_phone", "enter_phone"].includes(s.step);
+  const beforePayment = ["idle", "choose_event", "choose_day", "choose_date", "choose_tier", "choose_quantity", "confirm_phone", "enter_phone", "edit_name", "edit_contact"].includes(s.step);
   if (id.startsWith("bk:event:")) {
     const eventId = id.slice("bk:event:".length);
     const events = await deps.listEvents();
     const ev = events.find((e) => e.id === eventId);
     if (!ev) return await showEvents(s, deps, COPY.eventGone);
     return await startEvent(s, deps, ev);
+  }
+
+  if (id.startsWith(BTN.OPEN) && beforePayment) {
+    const event = await deps.getEvent(id.slice(BTN.OPEN.length));
+    if (!event) return await showEvents(s, deps, COPY.eventGone);
+    return await openEvent(s, deps, event);
   }
 
   if (s.step === "idle" || s.step === "choose_event") {
@@ -1090,27 +1325,53 @@ export async function reduceBooking(prev: Session, input: InboundMessage, deps: 
     if (q > maxQuantityFor(tier)) {
       return { session: { ...s, state: { ...s.state, max_qty: maxQuantityFor(tier) } }, replies: [textMessage(COPY.soldOut)] };
     }
-    return askPhoneConfirm({ ...s, quantity: q, unit_price: tier.price, total_amount: tier.price * q, state: { ...s.state, tier_name: tier.name } });
+    return showRecap({ ...s, quantity: q, unit_price: tier.price, total_amount: tier.price * q, state: { ...s.state, tier_name: tier.name } });
+  }
+
+  const inRecap = ["confirm_phone", "edit_name", "edit_contact", "enter_phone"].includes(s.step);
+  if (inRecap) {
+    if (id === BTN.CONFIRM_PAY) return await confirmRecap(s, deps);
+    if (id === BTN.BACK_RECAP) return showRecap(s);
+    if (id === BTN.EDIT_NAME) return { session: { ...s, step: "edit_name" }, replies: [textMessage(COPY.askName)] };
+    if (id === BTN.EDIT_NUMBERS) {
+      const payer = payerOf(s);
+      return {
+        session: { ...s, step: "confirm_phone" },
+        replies: [buttonsMessage(COPY.whichNumber(formatContactPhone(contactOf(s)), payer ? formatLocalPhone(payer) : null), [
+          { id: BTN.EDIT_CONTACT, title: COPY.contactNumber },
+          { id: BTN.EDIT_PAYER, title: COPY.payerNumber },
+          { id: BTN.BACK_RECAP, title: COPY.back },
+        ])],
+      };
+    }
+    if (id === BTN.EDIT_CONTACT) return { session: { ...s, step: "edit_contact" }, replies: [textMessage(COPY.askContact)] };
+    if (id === BTN.EDIT_PAYER) {
+      return { session: { ...s, step: "enter_phone", state: { ...s.state, payer_next: "recap" } }, replies: [textMessage(COPY.askPhone)] };
+    }
+    // Buttons of messages sent before the recap existed.
+    if (id === BTN.USE_WA_PHONE) return await confirmRecap({ ...s, payer_phone: null }, deps);
+    if (id === BTN.OTHER_PHONE) return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.askPhone)] };
   }
 
   if (s.step === "confirm_phone") {
-    if (id === BTN.USE_WA_PHONE || /^(oui|ok|yes)$/.test(normalizeText(typed))) {
-      const wa = normalizeBfMsisdn(s.phone);
-      if (!wa) return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.askPhone)] };
-      return await startPayment(s, deps, wa);
-    }
-    if (id === BTN.OTHER_PHONE || normalizeText(typed) === "non") {
-      return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.askPhone)] };
-    }
-    if (looksLikePhone(typed)) return await useTypedPhone(s, deps, typed);
-    return askPhoneConfirm(s);
+    if (/^(oui|ok|yes|confirmer)$/.test(normalizeText(typed))) return await confirmRecap(s, deps);
+    if (looksLikePhone(typed)) return await useTypedPhone({ ...s, state: { ...s.state, payer_next: "recap" } }, deps, typed);
+    return showRecap(s);
+  }
+
+  if (s.step === "edit_name") {
+    const name = cleanBuyerName(typed);
+    if (!name) return { session: s, replies: [textMessage(typed ? COPY.badName : COPY.askName)] };
+    return showRecap({ ...s, state: { ...s.state, buyer_name: name, name_edited: true } });
+  }
+
+  if (s.step === "edit_contact") {
+    const phone = looksLikePhone(typed) ? normalizeE164(typed) : null;
+    if (!phone) return { session: s, replies: [textMessage(typed ? COPY.badContact : COPY.askContact)] };
+    return showRecap({ ...s, state: { ...s.state, buyer_phone: phone, phone_edited: true } });
   }
 
   if (s.step === "enter_phone") {
-    if (id === BTN.USE_WA_PHONE) {
-      const wa = normalizeBfMsisdn(s.phone);
-      if (wa) return await startPayment(s, deps, wa);
-    }
     if (looksLikePhone(typed)) return await useTypedPhone(s, deps, typed);
     return { session: s, replies: [textMessage(COPY.askPhone)] };
   }
@@ -1144,6 +1405,7 @@ async function useTypedPhone(s: Session, deps: EngineDeps, typed: string): Promi
   const op = detectOperator(p);
   if (op === "TELECEL") return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.telecel)] };
   if (!providerForOperator(op)) return { session: { ...s, step: "enter_phone" }, replies: [textMessage(COPY.unknownOperator)] };
+  if (s.state?.payer_next === "recap") return showRecap({ ...s, payer_phone: p, provider: null });
   return await startPayment(s, deps, p);
 }
 
@@ -1157,9 +1419,13 @@ async function reprompt(s: Session, deps: EngineDeps): Promise<ReduceResult> {
       return { session: s, replies: [buttonsMessage(COPY.chooseQuantity(String(s.state.tier_name ?? "Billet"), formatFcfa(s.unit_price), max), buttons)] };
     }
     case "confirm_phone":
-      return askPhoneConfirm(s);
+      return showRecap(s);
     case "enter_phone":
       return { session: s, replies: [textMessage(COPY.askPhone)] };
+    case "edit_name":
+      return { session: s, replies: [textMessage(COPY.askName)] };
+    case "edit_contact":
+      return { session: s, replies: [textMessage(COPY.askContact)] };
     case "orange_otp":
       return { session: s, replies: [buttonsMessage(COPY.orangeAskOtp(formatFcfa(s.total_amount), formatLocalPhone(s.payer_phone)), [{ id: BTN.CHANGE_PHONE, title: COPY.changePhone }, { id: BTN.RESTART, title: COPY.restart }])] };
     case "awaiting_payment":

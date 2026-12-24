@@ -31,6 +31,9 @@ import {
 } from "../supabase/functions/whatsapp-webhook/bookingCore.ts";
 import {
   buildPaymentBody,
+  guestPlaceholderEmail,
+  makeEngineDeps,
+  markOrderWhatsAppBuyer,
   classifyPaymentResponse,
   handleBookingMessages,
 } from "../supabase/functions/whatsapp-webhook/bookingHandler.ts";
@@ -81,7 +84,7 @@ function harness(opts: Partial<Harness> = {}): Harness {
     payments: [],
     events: opts.events ?? [bobo, cine, old, closedSales],
     outcome: opts.outcome ?? { kind: "started", orderId: "ord-1", paymentId: "pay-1" },
-    status: opts.status ?? { status: "pending", link: null, title: null },
+    status: opts.status ?? { status: "pending", title: null },
     tiers: opts.tiers ?? {
       "ev-bobo": [
         { id: "tt-std", name: "Entrée Standard", price: 1000, original: 3000, available: 100, maxPerOrder: null },
@@ -203,8 +206,12 @@ describe("event listing and deep links", () => {
     const r = await reduceBooking(emptySession(WA), text("bobo"), h.deps);
     expect(r.session.event_id).toBe("ev-bobo");
     expect(r.session.step).toBe("choose_date");
-    expect(r.replies[0].type).toBe("list");
-    expect((r.replies[0] as any).rows.map((x: any) => x.id)).toEqual(["bk:date:bd-26", "bk:date:bd-27"]);
+    expect(r.replies[0].type).toBe("buttons");
+    expect((r.replies[0] as any).buttons).toEqual([
+      { id: "bk:date:bd-26", title: "sam. 26 déc. · 20h" },
+      { id: "bk:date:bd-27", title: "dim. 27 déc. · 20h" },
+      { id: "bk:menu", title: "Autres événements" },
+    ]);
   });
   it("'menu' lists events", async () => {
     const h = harness();
@@ -219,6 +226,8 @@ describe("multi-date events", () => {
     const h = harness();
     let r = await run(h, emptySession(WA), [tap("bk:event:ev-cine")]);
     expect(r.session.step).toBe("choose_day");
+    expect((r.replies[0] as any).buttons[0]).toEqual({ id: "bk:open:ev-cine", title: "Voir les dates" });
+    r = await run(h, r.session, [tap("bk:open:ev-cine")]);
     expect((r.replies[0] as any).rows[0].id).toMatch(/^bk:day:2026-12-/);
     r = await run(h, r.session, [tap("bk:day:2026-12-26")]);
     expect(r.session.step).toBe("choose_date");
@@ -339,12 +348,12 @@ describe("payment status check", () => {
     const r = await toPhoneConfirm(h);
     return await run(h, r.session, [tap("bk:phone:wa")]);
   }
-  it("completed: confirmation with the ticket link", async () => {
-    const h = harness({ status: { status: "completed", link: "https://tembas.com/t/abc", title: "Festival Bobo Ambiance" } });
+  it("completed: hands the order over to ticket delivery", async () => {
+    const h = harness({ status: { status: "completed", title: "Festival Bobo Ambiance" } });
     const w = await waiting(h);
-    const r = await run(h, w.session, [tap("bk:check", "Vérifier mon paiement")]);
-    expect(bodyOf(r.replies[0])).toContain("https://tembas.com/t/abc");
-    expect(r.session.step).toBe("idle");
+    const r = await reduceBooking(w.session, tap("bk:check", "Vérifier paiement"), h.deps);
+    expect(r.replies).toEqual([]);
+    expect(r.watch).toEqual({ mode: "ready", orderId: "ord-1" });
   });
   it("pending: keeps the check button", async () => {
     const h = harness();
@@ -354,7 +363,7 @@ describe("payment status check", () => {
     expect((r.replies[0] as any).buttons[0].id).toBe("bk:check");
   });
   it("failed: offers retry", async () => {
-    const h = harness({ status: { status: "failed", link: null, title: null } });
+    const h = harness({ status: { status: "failed", title: null } });
     const w = await waiting(h);
     const r = await run(h, w.session, [tap("bk:check")]);
     expect((r.replies[0] as any).buttons.map((b: any) => b.id)).toContain("bk:retry");
@@ -402,12 +411,21 @@ describe("deduplication and inbound parsing", () => {
 });
 
 describe("payment request to create-pawapay-payment", () => {
-  it("sends the live fields and never a buyer_email", () => {
+  it("sends the live fields and a @temba.temp buyer_email so the guest order passes order_user_or_guest_check", () => {
     const body = buildPaymentBody({ eventId: "e", eventDateId: "d", ticketTypeId: "t", quantity: 2, amount: 2000, phone: WA, provider: "moov-money", description: "x" });
-    expect(body).toEqual({ create_order: true, event_id: "e", event_date_id: "d", ticket_quantities: { t: 2 }, amount_major: 2000, currency: "XOF", phone: WA, provider: "moov-money", payment_method: "mobile_money", price_mode: "effective", description: "x" });
-    const orange = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: WA, provider: "orange-money-bf", otp: "123456", description: "x" });
+    expect(body).toEqual({ buyer_email: WA + "@temba.temp", create_order: true, event_id: "e", event_date_id: "d", ticket_quantities: { t: 2 }, amount_major: 2000, currency: "XOF", phone: WA, provider: "moov-money", payment_method: "mobile_money", price_mode: "effective", description: "x" });
+    const orange = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "+" + WA_ORANGE, provider: "orange-money-bf", otp: "123456", description: "x" });
     expect(orange.preAuthorisationCode).toBe("123456");
-    expect("buyer_email" in orange).toBe(false);
+    // Placeholder domain: finalize-order treats @temba.temp as "no real e-mail" and delivers on WhatsApp.
+    expect(orange.buyer_email).toBe(WA_ORANGE + "@temba.temp");
+    expect(String(orange.buyer_email).endsWith("@temba.temp")).toBe(true);
+  });
+  it("builds the placeholder from digits only and skips it when there is no usable phone", () => {
+    expect(guestPlaceholderEmail("226 57 48 56 67")).toBe("22657485667@temba.temp");
+    expect(guestPlaceholderEmail("")).toBeNull();
+    expect(guestPlaceholderEmail(null)).toBeNull();
+    const body = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "", provider: "moov-money", description: "x" });
+    expect("buyer_email" in body).toBe(false);
   });
   it("classifies live responses", () => {
     expect(classifyPaymentResponse(200, { payment_id: "p", order_id: "o", status: "ACCEPTED" })).toEqual({ kind: "started", orderId: "o", paymentId: "p" });
@@ -417,6 +435,69 @@ describe("payment request to create-pawapay-payment", () => {
     expect(classifyPaymentResponse(400, { status: "ERROR", error_code: "PROVIDER_MISMATCH" }).kind).toBe("provider_mismatch");
     expect(classifyPaymentResponse(400, { status: "ERROR", error_code: "INVALID_OTP_CODE", message: "Ce code n'a pas été accepté." }).kind).toBe("invalid_otp");
     expect(classifyPaymentResponse(400, { success: false, error: "Missing required field: phone" }).kind).toBe("error");
+  });
+});
+
+describe("guest order WhatsApp fields after payment start", () => {
+  function ordersDb(orders: any[], fail = false) {
+    const calls: any[] = [];
+    return {
+      calls,
+      from(table: string) {
+        const filters: ((r: any) => boolean)[] = [];
+        let patch: any = null;
+        const chain: any = {
+          update: (p: any) => ((patch = p), chain),
+          eq: (c: string, v: any) => (filters.push((r) => r[c] === v), chain),
+          is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), chain),
+          then: (res: any, rej: any) => {
+            calls.push({ table, patch });
+            if (fail) return Promise.resolve({ error: { message: "boom" } }).then(res, rej);
+            orders.filter((r) => filters.every((f) => f(r))).forEach((r) => Object.assign(r, patch));
+            return Promise.resolve({ error: null }).then(res, rej);
+          },
+        };
+        return chain;
+      },
+    };
+  }
+
+  it("marks the guest order whatsapp_opt_in with the buyer's WhatsApp number in E.164", async () => {
+    const orders = [{ id: "o1", user_id: null, whatsapp_opt_in: false, whatsapp_phone: null }];
+    const db = ordersDb(orders);
+    await markOrderWhatsAppBuyer(db, "o1", "22670123456");
+    expect(orders[0]).toMatchObject({ whatsapp_opt_in: true, whatsapp_phone: "+22670123456" });
+  });
+
+  it("never touches an account order and never throws on a DB error", async () => {
+    const orders = [{ id: "o2", user_id: "u1", whatsapp_opt_in: false, whatsapp_phone: null }];
+    await markOrderWhatsAppBuyer(ordersDb(orders), "o2", WA);
+    expect(orders[0].whatsapp_opt_in).toBe(false);
+    await expect(markOrderWhatsAppBuyer(ordersDb([], true), "o3", WA)).resolves.toBeUndefined();
+  });
+
+  it("createPayment sends buyer_email @temba.temp and records the WhatsApp buyer on the new order", async () => {
+    const orders = [{ id: "o9", user_id: null, whatsapp_opt_in: false, whatsapp_phone: null }];
+    const db = ordersDb(orders);
+    const bodies: any[] = [];
+    const fetchFn = (async (_url: string, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ payment_id: "p9", order_id: "o9", status: "ACCEPTED" }), { status: 200 });
+    }) as any;
+    const deps = makeEngineDeps({ supabase: db, send: async () => {}, supabaseUrl: "https://x", serviceRoleKey: "k", now: () => NOW, fetchFn } as any);
+    const out = await deps.createPayment({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "22657485667", provider: "orange-money-bf", otp: "123456", description: "x", buyerWhatsApp: WA });
+    expect(out).toEqual({ kind: "started", orderId: "o9", paymentId: "p9" });
+    expect(bodies[0].buyer_email).toBe("22657485667@temba.temp");
+    expect(orders[0]).toMatchObject({ whatsapp_opt_in: true, whatsapp_phone: "+22670123456" });
+  });
+
+  it("does not mark the order when the payment did not start", async () => {
+    const db = ordersDb([]);
+    const fetchFn = (async () => new Response(JSON.stringify({ status: "ERROR", error_code: "INVALID_OTP_CODE" }), { status: 400 })) as any;
+    const deps = makeEngineDeps({ supabase: db, send: async () => {}, supabaseUrl: "https://x", serviceRoleKey: "k", now: () => NOW, fetchFn } as any);
+    const out = await deps.createPayment({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: WA, provider: "orange-money-bf", otp: "000000", description: "x" });
+    expect(out.kind).toBe("invalid_otp");
+    expect(db.calls).toHaveLength(0);
   });
 });
 
