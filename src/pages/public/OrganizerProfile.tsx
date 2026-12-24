@@ -5,13 +5,14 @@ import {
   Globe, CheckCircle, ArrowLeft, ExternalLink, Users
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
-import { formatCurrency, parseLocalDate } from '../../utils/formatters';
+import { parseLocalDate } from '../../utils/formatters';
 import { isWithinListingWindow } from '../../utils/eventDisplay';
 import { countryFlag, shortPlace } from '../../utils/eventGeo';
 import OptimizedImage from '../../components/common/Image';
 import PageSEO from '../../components/SEO/PageSEO';
 import { eventPublicPath } from '../../utils/eventPath';
 import FlyerFrame from '../../components/events/FlyerFrame';
+import { OrganizerEventPrice } from '../../components/events/EventCardPrice';
 
 interface OrganizerProfile {
   organizer_id: string;
@@ -94,9 +95,7 @@ function EventTile({ event }: { event: EventCard }) {
 
       {/* Price + availability */}
       <div className="flex-shrink-0 flex flex-col items-end justify-between">
-        <span className="text-[12px] font-bold text-brand">
-          {event.price > 0 ? formatCurrency(event.price, event.currency) : 'Prix bientôt disponible'}
-        </span>
+        <OrganizerEventPrice event={event} />
         <div className="w-16">
           <div className="h-1 bg-cream rounded-full overflow-hidden">
             <div className="h-full bg-brand rounded-full transition-all" style={{ width: `${pct}%` }} />

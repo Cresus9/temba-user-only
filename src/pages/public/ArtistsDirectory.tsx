@@ -8,18 +8,10 @@ import { canonicalCity } from '../../utils/venueNames';
 import { whenLabel } from '../../utils/eventDisplay';
 import { eventPublicPath } from '../../utils/eventPath';
 import { artistsDirectoryStructuredData } from '../../utils/artistSeo';
-import { eventPricePresentation } from '../../utils/labels';
+import { ArtistDirectoryPrice } from '../../components/events/EventCardPrice';
 
 function subline(artist: CatalogArtist) {
   return [artist.genre, artist.city].filter(Boolean).join(' · ');
-}
-
-function priceText(artist: CatalogArtist) {
-  const show = artist.upcoming[0];
-  if (!show) return '';
-  const price = eventPricePresentation(show.event);
-  const soon = /vente pas encore ouverte/i.test(price.label);
-  return { main: price.label.replace(/\s·\svente pas encore ouverte$/i, ''), soon };
 }
 
 function ArtistTile({ artist }: { artist: CatalogArtist }) {
@@ -126,7 +118,6 @@ export default function ArtistsDirectory() {
               <div className="flex flex-col gap-4">
                 {soon.map((artist) => {
                   const show = artist.upcoming[0];
-                  const price = priceText(artist);
                   return (
                     <div key={artist.id} className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-4 rounded-2xl border border-line p-4 md:grid-cols-[120px_minmax(0,1fr)_minmax(0,1.2fr)_auto] md:gap-8 md:p-6">
                       <Link to={`/artists/${artist.slug}`} className="block aspect-square overflow-hidden rounded-lg bg-surf">
@@ -139,8 +130,7 @@ export default function ArtistsDirectory() {
                       <div className="col-span-2 border-t border-line pt-4 md:col-span-1 md:border-l md:border-t-0 md:pl-8 md:pt-0">
                         <div className="text-[14px] font-semibold text-brand">{whenLabel(show.event, show.span)}</div>
                         <div className="mt-1 text-[16px] font-medium">{show.venueName}{show.city ? ` · ${show.city}` : ''}</div>
-                        <div className="mt-2 text-[15px] font-semibold">{price && typeof price === 'object' ? price.main : ''}</div>
-                        {price && typeof price === 'object' && price.soon ? <div className="text-[13px] font-medium text-ink-3">Vente pas encore ouverte</div> : null}
+                        <ArtistDirectoryPrice event={show.event} />
                       </div>
                       <Link to={eventPublicPath(show.event)} className="col-span-2 flex h-12 items-center justify-center gap-2 rounded-lg bg-brand text-[15px] font-semibold text-white md:col-span-1 md:px-4">
                         Voir l’événement <ArrowRight size={18} />

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarBlank, Lock, Minus, Plus, WhatsappLogo } from '@phosphor-icons/react';
 import PromoExtras from './PromoExtras';
+import { useEventFromPrices } from '../../hooks/useEventFromPrices';
+import { fromPricePromoView } from '../../utils/eventFromPrices';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 import { withEffectivePrices, type EffectivePrice } from '../../utils/effectivePrice';
 import type { Event, TicketType } from '../../types/event';
@@ -219,6 +221,15 @@ export default function EventTicketPanel({
   }, [types, mode, event.id, ignoreCart]);
   const openTiers = types.filter(onSale);
   const minOpen = openTiers.length ? Math.min(...openTiers.map((ticket) => Number(ticket.price))) : 0;
+  // Live promo on the cheapest ticket on sale (same source as the listing cards and the mobile app).
+  const fromPrices = useEventFromPrices();
+  const cheapestOpen = openTiers.find((ticket) => Number(ticket.price) === minOpen && ticket.promo);
+  const barPromo = (mode === 'open' || mode === 'date') && minOpen > 0
+    ? (cheapestOpen?.promo ?? (() => {
+        const row = fromPrices.get(event.id);
+        return row && row.from_price === minOpen ? fromPricePromoView(row) : null;
+      })())
+    : null;
 
   const pickDay = (iso: string) => {
     setDay(iso);
@@ -515,6 +526,7 @@ export default function EventTicketPanel({
           <div className="min-w-0 flex-1">
             <p className="truncate text-[12.5px] text-ink-3">{barLabel}</p>
             <p className="truncate text-[15px] font-semibold">{barPrice}</p>
+            {count === 0 && barPromo ? <PromoExtras promo={barPromo} currency={event.currency} compact className="mt-0.5" /> : null}
           </div>
           {mode === 'open' || mode === 'date' ? (
             count > 0 && !noDate && !shortStock ? (

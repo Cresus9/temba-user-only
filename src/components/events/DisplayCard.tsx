@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
 import type { Event } from '../../types/event';
 import { eventPublicPath } from '../../utils/eventPath';
-import { eventPricePresentation } from '../../utils/labels';
 import { eventBadges, placeLabel, whenLabel, type EventBadge, type ScheduleSpan, spanFor } from '../../utils/eventDisplay';
 import { ATTRACTION_TYPE_LABELS } from '../../services/permanentVenueService';
 import FlyerFrame from './FlyerFrame';
 import PromoExtras from './PromoExtras';
+import { useCardPrice } from './EventCardPrice';
 
 function Badge({ badge }: { badge: EventBadge }) {
   const cls = badge.kind === 'featured'
@@ -40,7 +40,7 @@ export default function DisplayCard({
 }) {
   const schedule = span ?? spanFor(event);
   const badges = eventBadges(event, schedule);
-  const price = eventPricePresentation(event);
+  const price = useCardPrice(event);
   const when = whenLabel(event, schedule);
   const place = placeLabel(event);
 

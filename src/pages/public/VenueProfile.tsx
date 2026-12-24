@@ -8,7 +8,7 @@ import { Crumbs, DirectoryPage, EmptyBlock, FaqList } from '../../components/dir
 import { getCatalog, isMainCity, type Catalog, type CatalogShow, type VenueGroup } from '../../services/laCatalog';
 import { formatCalendarDate } from '../../utils/formatters';
 import { whenLabel } from '../../utils/eventDisplay';
-import { eventPricePresentation } from '../../utils/labels';
+import { VenueNextPrice } from '../../components/events/EventCardPrice';
 import { eventPublicPath } from '../../utils/eventPath';
 import {
   venueCanonicalUrl,
@@ -92,7 +92,6 @@ export default function VenueProfile() {
 
 function VenueBody({ venue, others }: { venue: VenueGroup; others: VenueGroup[] }) {
   const next = venue.upcoming[0];
-  const nextPrice = next ? eventPricePresentation(next.event) : null;
   const pageUrl = venueCanonicalUrl(venue.primarySlug);
   const directions = mapsHref(venue.name, venue.city);
   const count = venue.upcoming.length;
@@ -162,8 +161,7 @@ function VenueBody({ venue, others }: { venue: VenueGroup; others: VenueGroup[] 
               <span className="min-w-0">
                 <span className="block text-[14px] font-semibold text-brand">{whenLabel(next.event, next.span)}</span>
                 <span className="mt-1 block font-display text-[18px] font-semibold leading-6">{next.event.title}</span>
-                <span className="mt-2 block text-[15px] font-semibold">{nextPrice?.label.replace(/\s·\svente pas encore ouverte$/i, '')}</span>
-                {nextPrice && /vente pas encore ouverte/i.test(nextPrice.label) ? <span className="block text-[13px] font-medium text-ink-3">Vente pas encore ouverte</span> : null}
+                <VenueNextPrice event={next.event} />
               </span>
             </Link>
             <Link to={eventPublicPath(next.event)} className="mt-6 flex h-12 items-center justify-center gap-2 rounded-lg bg-brand text-[15px] font-semibold text-white">

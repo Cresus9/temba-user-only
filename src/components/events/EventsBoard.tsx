@@ -4,7 +4,8 @@ import { CalendarBlank, CalendarPlus, CaretLeft, CaretRight, Rows, SquaresFour, 
 import type { Event } from '../../types/event';
 import { useEventSchedule } from '../../hooks/useEventSchedule';
 import { eventPublicPath } from '../../utils/eventPath';
-import { eventPricePresentation } from '../../utils/labels';
+import { useCardPrice } from './EventCardPrice';
+import PromoExtras from './PromoExtras';
 import { calendarDayInZone, formatCalendarDate, formatCurrency, formatEventTime } from '../../utils/formatters';
 import {
   cityKey,
@@ -44,9 +45,10 @@ function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, S
   const [index, setIndex] = useState(0);
   const featured = events.filter((event) => event.featured && !isPastSpan(spans.get(event.id) ?? spanFor(event)));
   const event = featured[index];
+  const span = event ? spans.get(event.id) ?? spanFor(event) : undefined;
+  // Hooks run before the early return.
+  const price = useCardPrice(event ?? {});
   if (!event) return null;
-  const span = spans.get(event.id) ?? spanFor(event);
-  const price = eventPricePresentation(event);
   const share = `https://wa.me/?text=${encodeURIComponent(`${event.title} ${window.location.origin}${eventPublicPath(event)}`)}`;
   return (
     <section className="relative overflow-hidden bg-ink text-white">
@@ -58,6 +60,7 @@ function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, S
           <h1 className="mt-3 font-display text-[40px] font-bold leading-none tracking-[-0.04em] md:text-[64px]">{event.title}</h1>
           <p className="mt-4 text-[16px] text-white/85">{placeLabel(event)}</p>
           <p className="mt-4 font-display text-[22px] font-bold">{price.label}</p>
+          {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} compact className="mt-1" /> : null}
           <div className="mt-6 flex flex-wrap gap-2">
             <Link to={eventPublicPath(event)} className="inline-flex h-[52px] items-center rounded-[10px] bg-white px-5 text-[16px] font-semibold text-ink">Voir l’événement</Link>
             <a href={share} className="inline-flex h-[52px] items-center gap-2 rounded-[10px] border border-white/25 px-4 text-white"><WhatsappLogo size={18} /> Partager</a>
@@ -77,6 +80,16 @@ function FeaturedHero({ events, spans }: { events: Event[]; spans: Map<string, S
         </div>
       </div>
     </section>
+  );
+}
+
+function BoardRowPrice({ event }: { event: Event }) {
+  const price = useCardPrice(event);
+  return (
+    <span className="text-right text-[15px] font-semibold">
+      <span className="block">{price.label}</span>
+      {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} compact className="mt-0.5 justify-end" /> : null}
+    </span>
   );
 }
 
@@ -202,9 +215,7 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
               {group.days.map((day) => (
                 <div key={day.date || day.label}>
                   {day.label ? <p className="pb-2 pt-4 font-display text-[18px] font-bold">{day.label}</p> : null}
-                  {day.events.map((event) => {
-                    const price = eventPricePresentation(event);
-                    return (
+                  {day.events.map((event) => (
                       <Link key={event.id} to={eventPublicPath(event)} className="grid grid-cols-[64px_72px_minmax(0,1fr)_auto] items-center gap-4 border-t border-line py-3">
                         <span className="text-[14px] font-semibold tabular-nums">{formatEventTime(event.time) || '—'}</span>
                         <FlyerFrame src={event.image_url} alt="" className="w-full min-w-0" sizes="72px" />
@@ -212,10 +223,9 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
                           <span className="block truncate font-display text-[17px] font-bold">{event.title}</span>
                           <span className="mt-0.5 block truncate text-[14px] text-ink-3">{placeLabel(event)}</span>
                         </span>
-                        <span className="text-[15px] font-semibold">{price.label}</span>
+                        <BoardRowPrice event={event} />
                       </Link>
-                    );
-                  })}
+                  ))}
                 </div>
               ))}
             </section>

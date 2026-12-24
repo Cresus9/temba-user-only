@@ -4,7 +4,9 @@ import type { CatalogArtist, CatalogShow } from '../../services/laCatalog';
 import { whenLabel } from '../../utils/eventDisplay';
 import { eventPublicPath } from '../../utils/eventPath';
 import { roleBadge } from '../../utils/artistDisplay';
-import { dayParts, showPriceLine } from '../../utils/artistPage';
+import { dayParts } from '../../utils/artistPage';
+import { useShowPriceLine } from '../events/EventCardPrice';
+import PromoExtras from '../events/PromoExtras';
 import { ArtistImage } from './ArtistImage';
 
 export function DateBlock({ show }: { show: CatalogShow }) {
@@ -32,7 +34,7 @@ function RoleChip({ role }: { role?: string }) {
 }
 
 export function UpcomingRow({ show }: { show: CatalogShow }) {
-  const price = showPriceLine(show);
+  const price = useShowPriceLine(show);
   return (
     <li>
       <Link
@@ -55,6 +57,7 @@ export function UpcomingRow({ show }: { show: CatalogShow }) {
         <span className="hidden md:block"><RoleChip role={show.role} /></span>
         <span className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:col-start-auto md:block md:text-right">
           <span className="block font-artist-mono text-[14px] font-semibold text-ink">{price.label}</span>
+          {price.promo ? <PromoExtras promo={price.promo} currency={show.event.currency} compact className="mt-0.5 md:justify-end" /> : null}
           {price.soon ? (
             <span className="inline-flex items-center rounded-md bg-accent/20 px-2 py-0.5 text-[11px] font-semibold leading-4 text-accent-700 md:mt-1">
               Vente pas encore ouverte

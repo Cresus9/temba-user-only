@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Event } from '../types/event';
 import { eventPublicPath } from '../utils/eventPath';
 import { formatCalendarDate, formatEventTime } from '../utils/formatters';
-import { eventPricePresentation } from '../utils/labels';
+import { useCardPrice } from './events/EventCardPrice';
+import PromoExtras from './events/PromoExtras';
 import { shortPlace } from '../utils/eventGeo';
 import FlyerFrame from './events/FlyerFrame';
 
@@ -36,7 +37,7 @@ const EventCard = memo(({
       ? `${formatCalendarDate(date, { weekday: 'short', day: 'numeric', month: 'short' }, tz)}${formatEventTime(time) ? ` · ${formatEventTime(time)}` : ''}`
       : 'Date à confirmer';
   const place = shortPlace(location, city).label;
-  const priceInfo = eventPricePresentation({ price, currency, ticket_types });
+  const priceInfo = useCardPrice({ id, price, currency, ticket_types });
 
   return (
     <Link
@@ -54,6 +55,7 @@ const EventCard = memo(({
         <p className={`mt-1.5 text-[14px] font-semibold tabular-nums ${priceInfo.tone === 'free' ? 'text-[#0B7A52]' : 'text-ink'}`}>
           {priceInfo.label}
         </p>
+        {priceInfo.promo ? <PromoExtras promo={priceInfo.promo} currency={currency} compact className="mt-0.5" /> : null}
       </article>
     </Link>
   );
