@@ -662,6 +662,8 @@ export type EngineDeps = {
     provider: Provider;
     otp?: string;
     description: string;
+    /** The buyer's WhatsApp number (session.phone), which can differ from the payer phone. */
+    buyerWhatsApp?: string;
   }) => Promise<PaymentOutcome>;
   paymentStatus: (orderId: string | null, paymentId: string | null) => Promise<PaymentStatus>;
 };
@@ -845,6 +847,7 @@ async function startPayment(s: Session, deps: EngineDeps, payer: string, otp?: s
     amount: Number(s.total_amount ?? 0),
     phone: payer,
     provider,
+    buyerWhatsApp: s.phone,
     ...(otp ? { otp } : {}),
     description: ("Temba WhatsApp - " + String(st.event_title ?? "billets")).slice(0, 120),
   });

@@ -31,6 +31,9 @@ import {
 } from "../supabase/functions/whatsapp-webhook/bookingCore.ts";
 import {
   buildPaymentBody,
+  guestPlaceholderEmail,
+  makeEngineDeps,
+  markOrderWhatsAppBuyer,
   classifyPaymentResponse,
   handleBookingMessages,
 } from "../supabase/functions/whatsapp-webhook/bookingHandler.ts";
@@ -402,12 +405,21 @@ describe("deduplication and inbound parsing", () => {
 });
 
 describe("payment request to create-pawapay-payment", () => {
-  it("sends the live fields and never a buyer_email", () => {
+  it("sends the live fields and a @temba.temp buyer_email so the guest order passes order_user_or_guest_check", () => {
     const body = buildPaymentBody({ eventId: "e", eventDateId: "d", ticketTypeId: "t", quantity: 2, amount: 2000, phone: WA, provider: "moov-money", description: "x" });
-    expect(body).toEqual({ create_order: true, event_id: "e", event_date_id: "d", ticket_quantities: { t: 2 }, amount_major: 2000, currency: "XOF", phone: WA, provider: "moov-money", payment_method: "mobile_money", price_mode: "effective", description: "x" });
-    const orange = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: WA, provider: "orange-money-bf", otp: "123456", description: "x" });
+    expect(body).toEqual({ buyer_email: WA + "@temba.temp", create_order: true, event_id: "e", event_date_id: "d", ticket_quantities: { t: 2 }, amount_major: 2000, currency: "XOF", phone: WA, provider: "moov-money", payment_method: "mobile_money", price_mode: "effective", description: "x" });
+    const orange = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "+" + WA_ORANGE, provider: "orange-money-bf", otp: "123456", description: "x" });
     expect(orange.preAuthorisationCode).toBe("123456");
-    expect("buyer_email" in orange).toBe(false);
+    // Placeholder domain: finalize-order treats @temba.temp as "no real e-mail" and delivers on WhatsApp.
+    expect(orange.buyer_email).toBe(WA_ORANGE + "@temba.temp");
+    expect(String(orange.buyer_email).endsWith("@temba.temp")).toBe(true);
+  });
+  it("builds the placeholder from digits only and skips it when there is no usable phone", () => {
+    expect(guestPlaceholderEmail("226 57 48 56 67")).toBe("22657485667@temba.temp");
+    expect(guestPlaceholderEmail("")).toBeNull();
+    expect(guestPlaceholderEmail(null)).toBeNull();
+    const body = buildPaymentBody({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "", provider: "moov-money", description: "x" });
+    expect("buyer_email" in body).toBe(false);
   });
   it("classifies live responses", () => {
     expect(classifyPaymentResponse(200, { payment_id: "p", order_id: "o", status: "ACCEPTED" })).toEqual({ kind: "started", orderId: "o", paymentId: "p" });
@@ -417,6 +429,69 @@ describe("payment request to create-pawapay-payment", () => {
     expect(classifyPaymentResponse(400, { status: "ERROR", error_code: "PROVIDER_MISMATCH" }).kind).toBe("provider_mismatch");
     expect(classifyPaymentResponse(400, { status: "ERROR", error_code: "INVALID_OTP_CODE", message: "Ce code n'a pas été accepté." }).kind).toBe("invalid_otp");
     expect(classifyPaymentResponse(400, { success: false, error: "Missing required field: phone" }).kind).toBe("error");
+  });
+});
+
+describe("guest order WhatsApp fields after payment start", () => {
+  function ordersDb(orders: any[], fail = false) {
+    const calls: any[] = [];
+    return {
+      calls,
+      from(table: string) {
+        const filters: ((r: any) => boolean)[] = [];
+        let patch: any = null;
+        const chain: any = {
+          update: (p: any) => ((patch = p), chain),
+          eq: (c: string, v: any) => (filters.push((r) => r[c] === v), chain),
+          is: (c: string, v: any) => (filters.push((r) => (r[c] ?? null) === v), chain),
+          then: (res: any, rej: any) => {
+            calls.push({ table, patch });
+            if (fail) return Promise.resolve({ error: { message: "boom" } }).then(res, rej);
+            orders.filter((r) => filters.every((f) => f(r))).forEach((r) => Object.assign(r, patch));
+            return Promise.resolve({ error: null }).then(res, rej);
+          },
+        };
+        return chain;
+      },
+    };
+  }
+
+  it("marks the guest order whatsapp_opt_in with the buyer's WhatsApp number in E.164", async () => {
+    const orders = [{ id: "o1", user_id: null, whatsapp_opt_in: false, whatsapp_phone: null }];
+    const db = ordersDb(orders);
+    await markOrderWhatsAppBuyer(db, "o1", "22670123456");
+    expect(orders[0]).toMatchObject({ whatsapp_opt_in: true, whatsapp_phone: "+22670123456" });
+  });
+
+  it("never touches an account order and never throws on a DB error", async () => {
+    const orders = [{ id: "o2", user_id: "u1", whatsapp_opt_in: false, whatsapp_phone: null }];
+    await markOrderWhatsAppBuyer(ordersDb(orders), "o2", WA);
+    expect(orders[0].whatsapp_opt_in).toBe(false);
+    await expect(markOrderWhatsAppBuyer(ordersDb([], true), "o3", WA)).resolves.toBeUndefined();
+  });
+
+  it("createPayment sends buyer_email @temba.temp and records the WhatsApp buyer on the new order", async () => {
+    const orders = [{ id: "o9", user_id: null, whatsapp_opt_in: false, whatsapp_phone: null }];
+    const db = ordersDb(orders);
+    const bodies: any[] = [];
+    const fetchFn = (async (_url: string, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ payment_id: "p9", order_id: "o9", status: "ACCEPTED" }), { status: 200 });
+    }) as any;
+    const deps = makeEngineDeps({ supabase: db, send: async () => {}, supabaseUrl: "https://x", serviceRoleKey: "k", now: () => NOW, fetchFn } as any);
+    const out = await deps.createPayment({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: "22657485667", provider: "orange-money-bf", otp: "123456", description: "x", buyerWhatsApp: WA });
+    expect(out).toEqual({ kind: "started", orderId: "o9", paymentId: "p9" });
+    expect(bodies[0].buyer_email).toBe("22657485667@temba.temp");
+    expect(orders[0]).toMatchObject({ whatsapp_opt_in: true, whatsapp_phone: "+22670123456" });
+  });
+
+  it("does not mark the order when the payment did not start", async () => {
+    const db = ordersDb([]);
+    const fetchFn = (async () => new Response(JSON.stringify({ status: "ERROR", error_code: "INVALID_OTP_CODE" }), { status: 400 })) as any;
+    const deps = makeEngineDeps({ supabase: db, send: async () => {}, supabaseUrl: "https://x", serviceRoleKey: "k", now: () => NOW, fetchFn } as any);
+    const out = await deps.createPayment({ eventId: "e", eventDateId: null, ticketTypeId: "t", quantity: 1, amount: 1000, phone: WA, provider: "orange-money-bf", otp: "000000", description: "x" });
+    expect(out.kind).toBe("invalid_otp");
+    expect(db.calls).toHaveLength(0);
   });
 });
 

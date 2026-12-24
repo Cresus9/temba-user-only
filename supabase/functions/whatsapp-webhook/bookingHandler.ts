@@ -157,9 +157,25 @@ export function classifyPaymentResponse(httpStatus: number, body: any): PaymentO
   return { kind: "error", message };
 }
 
-/** Body for create-pawapay-payment. Never includes buyer_email, so the ticket is delivered on WhatsApp. */
+/**
+ * Guest e-mail for a WhatsApp booking: "<payer digits>@temba.temp".
+ *
+ * orders has CHECK order_user_or_guest_check: a guest order (user_id null) needs a non-null
+ * guest_email, and create-pawapay-payment stores buyer_email as guest_email. Without it the
+ * insert fails (23514), which is what broke the first live WhatsApp payment on 2026-12-24.
+ * "@temba.temp" is Temba's placeholder domain: finalize-order treats it as "no real e-mail",
+ * so the paid ticket goes out on WhatsApp (to the payment phone) and no e-mail is attempted.
+ */
+export function guestPlaceholderEmail(phone: unknown): string | null {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  return digits.length >= 8 ? digits + "@temba.temp" : null;
+}
+
+/** Body for create-pawapay-payment. buyer_email is the @temba.temp placeholder, so the ticket is delivered on WhatsApp. */
 export function buildPaymentBody(req: Parameters<EngineDeps["createPayment"]>[0]): Record<string, unknown> {
+  const guestEmail = guestPlaceholderEmail(req.phone);
   return {
+    ...(guestEmail ? { buyer_email: guestEmail } : {}),
     create_order: true,
     event_id: req.eventId,
     ...(req.eventDateId ? { event_date_id: req.eventDateId } : {}),
@@ -173,6 +189,28 @@ export function buildPaymentBody(req: Parameters<EngineDeps["createPayment"]>[0]
     description: req.description,
     ...(req.otp ? { preAuthorisationCode: req.otp } : {}),
   };
+}
+
+/**
+ * Record that the order came from a WhatsApp chat: whatsapp_opt_in = true and whatsapp_phone =
+ * the buyer's WhatsApp number in E.164 ("+226XXXXXXXX", the format existing rows use).
+ * create-pawapay-payment does not write these columns. Best effort: never fails the payment.
+ * For guest orders finalize-order picks the payment (payer) phone first, so this matters when
+ * the payer number differs from the WhatsApp number only as a fallback / record.
+ */
+export async function markOrderWhatsAppBuyer(supabase: any, orderId: string, buyerWhatsApp: unknown): Promise<void> {
+  try {
+    const msisdn = normalizeBfMsisdn(buyerWhatsApp);
+    if (!msisdn) return;
+    const { error } = await supabase
+      .from("orders")
+      .update({ whatsapp_opt_in: true, whatsapp_phone: "+" + msisdn })
+      .eq("id", orderId)
+      .is("user_id", null);
+    if (error) console.error("[whatsapp-booking] order whatsapp fields not saved:", error.message);
+  } catch (err) {
+    console.error("[whatsapp-booking] order whatsapp fields not saved:", err instanceof Error ? err.message : err);
+  }
 }
 
 export function makeEngineDeps(deps: BookingDeps): EngineDeps {
@@ -250,6 +288,9 @@ export function makeEngineDeps(deps: BookingDeps): EngineDeps {
         const body = await res.json().catch(() => ({}));
         const outcome = classifyPaymentResponse(res.status, body);
         console.log("[whatsapp-booking] payment", outcome.kind, res.status);
+        if (outcome.kind === "started" && outcome.orderId) {
+          await markOrderWhatsAppBuyer(supabase, outcome.orderId, req.buyerWhatsApp ?? req.phone);
+        }
         return outcome;
       } catch (err) {
         console.error("[whatsapp-booking] payment call failed:", err instanceof Error ? err.message : err);
