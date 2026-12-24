@@ -18,6 +18,10 @@
  * SUPABASE_SERVICE_ROLE_KEY. OTP SMS also needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
  * TWILIO_PHONE_NUMBER. WHATSAPP_OTP_TEMPLATE_NAME overrides the default temba_code_v1
  * when matching rows that were logged before kind was set.
+ *
+ * In-chat booking: inbound buyer messages are answered with the booking flow (bookingHandler.ts),
+ * after the handling above. Needs the whatsapp_booking_sessions table, WHATSAPP_TOKEN and
+ * WHATSAPP_PHONE_NUMBER_ID. WHATSAPP_BOOKING_ENABLED=false turns it off (webhook behaves as before).
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.3";
@@ -26,6 +30,9 @@ import { deliverOtpSmsFallback } from "../_shared/otpSmsFallback.ts";
 import { readTwilioConfig, sendTwilioSMS } from "../_shared/otpSms.ts";
 import { checkVerifyHandshake, parseStatusUpdates, verifyMetaSignature } from "../_shared/whatsappWebhook.ts";
 import { META_MARKETING_STOPPED, parseInboundOptOuts } from "../_shared/whatsappPromo.ts";
+import { parseInboundMessages } from "./bookingCore.ts";
+import { bookingEnabled, handleBookingMessages } from "./bookingHandler.ts";
+import { makeReplySender, readReplySenderConfig } from "./whatsappClient.ts";
 
 /**
  * Marks a marketing contact as opted out. Only when the STOP (or the failed send) is newer than the
@@ -78,7 +85,10 @@ Deno.serve(async (req) => {
     }
     const updates = parseStatusUpdates(payload);
     const stops = parseInboundOptOuts(payload);
-    if (!updates.length && !stops.length) return text("ok");
+    // In-chat booking: buyer messages (text, button and list replies). Off when WHATSAPP_BOOKING_ENABLED=false.
+    const bookingOn = bookingEnabled((n) => Deno.env.get(n));
+    const inbound = bookingOn ? parseInboundMessages(payload) : [];
+    if (!updates.length && !stops.length && !inbound.length) return text("ok");
 
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false },
@@ -115,6 +125,24 @@ Deno.serve(async (req) => {
           },
         });
         if (fallback === "failed") otpSmsFailed = true;
+      }
+    }
+    if (inbound.length) {
+      // Runs after the existing handling and never changes its result: errors are logged only.
+      try {
+        const senderConfig = readReplySenderConfig((n) => Deno.env.get(n));
+        if (!senderConfig) {
+          console.error("[whatsapp-webhook] booking: WHATSAPP_TOKEN or WHATSAPP_PHONE_NUMBER_ID missing");
+        } else {
+          await handleBookingMessages(payload, {
+            supabase,
+            send: makeReplySender(senderConfig),
+            supabaseUrl: Deno.env.get("SUPABASE_URL")!,
+            serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+          });
+        }
+      } catch (err) {
+        console.error("[whatsapp-webhook] booking failed:", err instanceof Error ? err.message : err);
       }
     }
     if (otpSmsFailed) return text("otp sms fallback failed", 500);
