@@ -5,6 +5,7 @@ import { userService, Profile } from '../../services/userService';
 import { useTranslation } from '../../context/TranslationContext';
 import toast from 'react-hot-toast';
 import { isPlaceholderEmail } from '../../utils/formatters';
+import { friendlyAuthMessage, isSessionExpiredError } from '../../lib/sessionLifecycle';
 
 export default function ProfileInfo() {
   const { user } = useAuth();
@@ -42,7 +43,9 @@ export default function ProfileInfo() {
       }
     } catch (error) {
       console.error('Error loading profile:', error);
-      toast.error(t('profile.error.load', { default: 'Failed to load profile' }));
+      if (!isSessionExpiredError(error)) {
+        toast.error(friendlyAuthMessage(error, t('profile.error.load', { default: 'Impossible de charger le profil' })));
+      }
     } finally {
       setLoading(false);
     }

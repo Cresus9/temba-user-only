@@ -4,6 +4,7 @@ import { transferredTicketsService, type TransferredTicket } from '../../service
 import { useTranslation } from '../../context/TranslationContext';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
+import { friendlyAuthMessage, isSessionExpiredError } from '../../lib/sessionLifecycle';
 import EnhancedFestivalTicket from './EnhancedFestivalTicket';
 import { formatCurrency } from '../../utils/formatters';
 import { shortPlace } from '../../utils/eventGeo';
@@ -35,7 +36,9 @@ export default function TransferredTicketsList({ onTicketClick }: TransferredTic
       setTickets(data);
     } catch (error) {
       console.error('Error fetching transferred tickets:', error);
-      toast.error('Erreur lors du chargement des billets transférés');
+      if (!isSessionExpiredError(error)) {
+        toast.error(friendlyAuthMessage(error, 'Erreur lors du chargement des billets transférés'));
+      }
     } finally {
       setLoading(false);
     }

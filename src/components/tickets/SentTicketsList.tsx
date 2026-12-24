@@ -14,6 +14,8 @@ import {
   CircleSlash,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
+import { withAppAuthRetry } from '../../lib/sessionAuth';
+import { friendlyAuthMessage, isSessionExpiredError, SessionExpiredError } from '../../lib/sessionLifecycle';
 import { useTranslation } from '../../context/TranslationContext';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -76,12 +78,15 @@ export default function SentTicketsList({ onTicketClick }: SentTicketsListProps)
   const fetchSentTickets = async () => {
     try {
       setLoading(true);
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not authenticated');
+      const userResult = await withAppAuthRetry(async () => {
+        const { data, error: userError } = await supabase.auth.getUser();
+        return { data: data.user, error: userError };
+      });
+      if (userResult.error) throw userResult.error;
+      const user = userResult.data;
+      if (!user) throw new SessionExpiredError();
 
-      const { data: transfers, error } = await supabase
+      const { data: transfers, error } = await withAppAuthRetry(() => supabase
         .from('ticket_transfers')
         .select(
           `
@@ -114,7 +119,7 @@ export default function SentTicketsList({ onTicketClick }: SentTicketsListProps)
         `
         )
         .eq('sender_id', user.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }));
 
       if (error) throw error;
 
@@ -145,7 +150,9 @@ export default function SentTicketsList({ onTicketClick }: SentTicketsListProps)
       }
     } catch (error) {
       console.error('Error fetching sent tickets:', error);
-      toast.error('Erreur lors du chargement des billets envoyés');
+      if (!isSessionExpiredError(error)) {
+        toast.error(friendlyAuthMessage(error, 'Erreur lors du chargement des billets envoyés'));
+      }
     } finally {
       setLoading(false);
     }

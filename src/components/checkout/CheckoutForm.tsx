@@ -30,6 +30,7 @@ import WhatsAppOptIn from './WhatsAppOptIn';
 import WhatsAppMarketingOptIn from './WhatsAppMarketingOptIn';
 import { recordWhatsAppMarketingOptIn } from '../../services/whatsappMarketingService';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
+import { isAuthRecoveryError, isSessionExpiredError } from '../../lib/sessionLifecycle';
 
 const DEFAULT_DIAL_CODE = '+226';
 
@@ -79,11 +80,12 @@ export default function CheckoutForm({
   onSuccess,
   onCreateAccount,
 }: CheckoutFormProps) {
-  const { user, profile, login } = useAuth();
+  const { user, profile, login, sessionExpired } = useAuth();
   // Single date: event_date_id as before. Several dates: event_date_id null + line_allocations.
   const { event_date_id: eventDateId, line_allocations: lineAllocations } = orderDateFields(eventDateIdProp, lineAllocationsProp);
   const multiDateOrder = Boolean(lineAllocations && lineAllocations.length);
-  const isGuestCheckout = !user;
+  // Conversion-first: an expired session must never block a purchase.
+  const isGuestCheckout = !user || sessionExpired;
   const [identityMode, setIdentityMode] = useState<'guest' | 'account'>('guest');
   const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('phone');
   const [loginCountryCode, setLoginCountryCode] = useState('+226');
@@ -414,7 +416,11 @@ export default function CheckoutForm({
       
     } catch (error: any) {
       console.error('❌ [FREE] Reservation error:', error);
-      toast.error(error.message || 'Échec de la réservation');
+      if (isSessionExpiredError(error) || isAuthRecoveryError(error)) {
+        toast('Votre session a expiré. Achat possible sans compte.');
+      } else {
+        toast.error(error.message || 'Échec de la réservation');
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -941,6 +947,11 @@ export default function CheckoutForm({
       return; // Exit after mobile money payment
     } catch (error: any) {
       console.error('Erreur de paiement:', error);
+      if (isSessionExpiredError(error) || isAuthRecoveryError(error)) {
+        toast('Votre session a expiré. Achat possible sans compte.');
+        setIsProcessing(false);
+        return;
+      }
       if (paymentMethod === 'mobile_money') {
         // Keep everything the buyer typed: only the code is cleared when it was refused.
         const friendly = describeMobileMoneyError(

@@ -1,8 +1,9 @@
 import React, { lazy, Suspense } from 'react';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ScrollToTop from '../components/ScrollToTop';
+import SessionExpiredPrompt from '../components/auth/SessionExpiredPrompt';
 
 // Pages
 import Home from '../pages/Home';
@@ -89,7 +90,8 @@ function RouteFallback() {
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, sessionExpired } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -99,8 +101,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (!isAuthenticated && sessionExpired) {
+    return <SessionExpiredPrompt />;
+  }
+
   if (!isAuthenticated) {
-    return <Navigate to="/login" />;
+    return <Navigate to="/login" replace state={{ redirectTo: `${location.pathname}${location.search}` }} />;
   }
 
   return <>{children}</>;
