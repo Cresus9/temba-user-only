@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AppRoutes from './routes';
@@ -13,6 +13,7 @@ import ReferralQueryCapture from './components/referral/ReferralQueryCapture';
 import { useEvents } from './context/EventContext';
 import { imageCacheWarmer } from './utils/imageCacheWarmer';
 import { trackPageView } from './lib/metaPixel';
+import { trackRoutePageview } from './lib/pageAnalytics';
 
 function PageTransition({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -37,6 +38,16 @@ function MetaPixel() {
   useEffect(() => {
     trackPageView(pathname);
   }, [pathname]);
+  return null;
+}
+
+/** PostHog $pageview on first load and on every route change (no UI). */
+function PostHogPageViews() {
+  const { pathname } = useLocation();
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    trackRoutePageview(pathname, navigationType);
+  }, [pathname, navigationType]);
   return null;
 }
 
@@ -68,6 +79,7 @@ function App() {
     <ErrorBoundary>
       <div className="flex min-h-screen min-w-0 flex-col bg-paper">
         <MetaPixel />
+        <PostHogPageViews />
         <ReferralQueryCapture />
         {!bareAuth && !focusedCheckout && !openInAppPage && <AppBanner />}
         {!bareAuth && !focusedCheckout && <Navbar />}
