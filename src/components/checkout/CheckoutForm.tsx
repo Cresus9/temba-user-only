@@ -100,7 +100,7 @@ export default function CheckoutForm({
   const [nameError, setNameError] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   // Marketing consent: separate from the automatic ticket message, unchecked until the buyer ticks it.
-  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(true);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
   const [isProcessing, setIsProcessing] = useState(false);
@@ -1517,10 +1517,11 @@ export default function CheckoutForm({
                         ? 'Ce numéro paie et sert à retrouver vos billets.'
                         : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
                     </p>
-                    <div className="mt-3">
-                      {showWhatsAppTicketNotice && <WhatsAppOptIn />}
-                      <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
-                    </div>
+                    {showWhatsAppTicketNotice && (
+                      <div className="mt-3">
+                        <WhatsAppOptIn />
+                      </div>
+                    )}
                     {formData.provider !== 'orange' && (
                       <>
                         <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
@@ -1800,13 +1801,8 @@ export default function CheckoutForm({
                           <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
                         )}
                       </div>
-                      {waNumber !== '' && (
-                        <>
-                          {showWhatsAppTicketNotice && (
-                            <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
-                          )}
-                          <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
-                        </>
+                      {showWhatsAppTicketNotice && (
+                        <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
                       )}
                     </>
                   )}
@@ -1987,6 +1983,11 @@ export default function CheckoutForm({
                     </div>
                   )}
                 </div>
+              )}
+
+              {/* Marketing opt-in at the bottom, below the payment instructions and the Orange OTP field. Checked by default. */}
+              {(paymentMethod === 'mobile_money' || waNumber !== '') && (
+                <WhatsAppMarketingOptIn checked={marketingOptIn} onChange={setMarketingOptIn} />
               )}
 
               {/* One-line reassurance */}

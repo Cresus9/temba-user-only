@@ -12,7 +12,7 @@ import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime 
 import { addDays, isWithinListingWindow, ymd } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations, type LineAllocation } from '../../utils/lineAllocations';
-import { dropIncompatibleQty, needsPerDateLists, tiersForDate } from '../../utils/perDateTiers';
+import { dropIncompatibleQty, hasDateScopedTiers, needsPerDateLists, tiersForDate } from '../../utils/perDateTiers';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { primeAddToCart } from '../../lib/metaPixel';
 import SeancePicker from './SeancePicker';
@@ -337,6 +337,21 @@ export default function EventTicketPanel({
     setDateId(id);
   };
 
+  /** Per-date tiers: a day whose tickets all go to 0 is unselected, so its tickets disappear. */
+  const scopedTiers = hasDateScopedTiers(types);
+  const unselectDate = (id: string) => {
+    if (!multiPick) return;
+    setPickedIds(() => selectedIds.filter((value) => value !== id));
+    setDateQty((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+  const dayTotal = (rows: Record<string, number> | undefined, dateId: string) =>
+    tiersForDate(types, dateId).reduce((sum, ticket) => sum + (rows?.[ticket.id] || 0), 0);
+
   const change = (ticket: TicketType, delta: number, forDateId?: string) => {
     // max_per_order applies to each date line; stock is shared by all chosen dates.
     // Same fallback as before when `available` is missing; with several dates the
@@ -347,7 +362,11 @@ export default function EventTicketPanel({
       setDateQty((prev) => {
         const current = prev[forDateId] || {};
         const next = Math.min(cap, Math.max(0, (current[ticket.id] || 0) + delta));
-        return { ...prev, [forDateId]: { ...current, [ticket.id]: next } };
+        const rows = { ...current, [ticket.id]: next };
+        if (delta < 0 && scopedTiers && dayTotal(rows, forDateId) === 0) {
+          queueMicrotask(() => unselectDate(forDateId));
+        }
+        return { ...prev, [forDateId]: rows };
       });
       return;
     }
@@ -355,7 +374,11 @@ export default function EventTicketPanel({
     const cap = Math.max(1, Math.min(ticket.max_per_order || 10, stockCap));
     setQty((prev) => {
       const next = Math.min(cap, Math.max(0, (prev[ticket.id] || 0) + delta));
-      return { ...prev, [ticket.id]: next };
+      const rows = { ...prev, [ticket.id]: next };
+      if (delta < 0 && scopedTiers && multiPick && selectedIds.length === 1 && dayTotal(rows, selectedIds[0]) === 0) {
+        queueMicrotask(() => unselectDate(selectedIds[0]));
+      }
+      return rows;
     });
   };
 
@@ -497,6 +520,7 @@ export default function EventTicketPanel({
           multi={multiPick}
           readOnly={scheduleReadOnly}
           grouped={grouped}
+          hideChosenList={hasDateScopedTiers(types)}
           heading={
             scheduleReadOnly
               ? (grouped ? 'Séances prévues' : 'Dates & horaires')

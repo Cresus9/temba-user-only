@@ -6,7 +6,7 @@ interface WhatsAppMarketingOptInProps {
 }
 
 /**
- * Marketing consent, separate from the ticket message. Always unchecked until the buyer ticks it.
+ * Marketing consent, separate from the ticket message. Checked by default; the buyer can untick it.
  * Stored in whatsapp_marketing_contacts (set_whatsapp_marketing_opt_in). « STOP » unsubscribes.
  */
 export default function WhatsAppMarketingOptIn({ checked, onChange }: WhatsAppMarketingOptInProps) {

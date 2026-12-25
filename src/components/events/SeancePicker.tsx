@@ -33,6 +33,7 @@ export default function SeancePicker({
   grouped,
   heading,
   readOnlyNote,
+  hideChosenList,
 }: {
   dates: ScheduleSlot[];
   now: Date | string;
@@ -46,6 +47,8 @@ export default function SeancePicker({
   grouped: boolean;
   heading: string;
   readOnlyNote?: string;
+  /** Per-date tiers: the date buttons alone select/unselect, so no Retirer rows or shared-quantity note. */
+  hideChosenList?: boolean;
 }) {
   const groups = groupSlotsByDay(dates);
   const selected = dates.filter((row) => selectedIds.includes(row.id));
@@ -170,7 +173,7 @@ export default function SeancePicker({
         </div>
       )}
 
-      {!readOnly && selected.length > 0 ? (
+      {!readOnly && !hideChosenList && selected.length > 0 ? (
         <ul className="mt-3 space-y-1.5">
           {selected.map((row) => (
             <li key={row.id}>
@@ -192,7 +195,7 @@ export default function SeancePicker({
         </ul>
       ) : null}
 
-      {!readOnly && multi && selectedIds.length > 1 ? (
+      {!readOnly && !hideChosenList && multi && selectedIds.length > 1 ? (
         <p className="mt-2 text-[12.5px] text-ink-3">Les quantités choisies s’appliquent à chaque séance.</p>
       ) : null}
       {readOnly ? (

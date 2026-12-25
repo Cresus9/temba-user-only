@@ -189,3 +189,52 @@ describe('EventTicketPanel per-date ticket tiers', () => {
     expect(screen.getByText('Jour 2 — 27 déc.')).toBeInTheDocument();
   });
 });
+
+describe('EventTicketPanel per-date tiers — simpler day/ticket behaviour', () => {
+  const setup = () =>
+    render(
+      <MemoryRouter>
+        <EventTicketPanel event={boboEvent()} dates={boboDates} />
+      </MemoryRouter>,
+    );
+  const chip = (name: RegExp) => screen.getAllByRole('button', { name })[0];
+
+  it('hides the Retirer rows and the shared-quantity note on per-date events', () => {
+    setup();
+    fireEvent.click(chip(/dim\. 27 déc\./i));
+    expect(screen.getByText('Jour 1 — 26 déc.')).toBeInTheDocument();
+    expect(screen.getByText('Jour 2 — 27 déc.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Retirer$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Les quantités choisies s’appliquent/)).not.toBeInTheDocument();
+    expect(screen.getByText('2 séances choisies')).toBeInTheDocument();
+  });
+
+  it('unselects a day when its ticket goes to 0, and reselecting shows it again at 1', async () => {
+    setup();
+    fireEvent.click(chip(/dim\. 27 déc\./i));
+    // Day 1 starts at 1; minus -> 0 -> Day 1 unselected, only Day 2 left.
+    fireEvent.click(screen.getByRole('button', { name: /Retirer Jour 1/ }));
+    await screen.findByText('1 séance choisie');
+    expect(screen.queryByText('Jour 1 — 26 déc.')).not.toBeInTheDocument();
+    expect(screen.getByText('Jour 2 — 27 déc.')).toBeInTheDocument();
+    expect(chip(/sam\. 26 déc\./i)).toHaveAttribute('aria-pressed', 'false');
+
+    // Tap Day 1 again -> both selected, Day 1 back at 1.
+    fireEvent.click(chip(/sam\. 26 déc\./i));
+    expect(screen.getByText('Jour 1 — 26 déc.')).toBeInTheDocument();
+    expect(screen.getByText('2 séances choisies')).toBeInTheDocument();
+    expect(screen.getAllByText(/7\D000\s*F\s*CFA/i).length).toBeGreaterThan(0);
+  });
+
+  it('unselects the only selected day at 0 without trapping the buyer', async () => {
+    setup();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retirer' })[0]);
+    await screen.findByText('Choisissez vos dates');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText('Jour 1 — 26 déc.')).not.toBeInTheDocument();
+    expect(chip(/sam\. 26 déc\./i)).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(chip(/dim\. 27 déc\./i));
+    expect(screen.getByText('Jour 2 — 27 déc.')).toBeInTheDocument();
+    expect(screen.getAllByText(/5\D000\s*F\s*CFA/i).length).toBeGreaterThan(0);
+  });
+});
