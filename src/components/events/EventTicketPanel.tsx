@@ -11,7 +11,8 @@ import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime } from '../../utils/formatters';
 import { addDays, isWithinListingWindow, ymd } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
-import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
+import { MULTI_DATE_CART, buildLineAllocations, type LineAllocation } from '../../utils/lineAllocations';
+import { dropIncompatibleQty, needsPerDateLists, tiersForDate } from '../../utils/perDateTiers';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { primeAddToCart } from '../../lib/metaPixel';
 import SeancePicker from './SeancePicker';
@@ -147,6 +148,8 @@ export default function EventTicketPanel({
   }, [typeIds]);
   const types = useMemo(() => withEffectivePrices(rawTypes ?? [], livePrices), [rawTypes, livePrices]);
   const [qty, setQty] = useState<Record<string, number>>({});
+  /** Several dates + date-scoped tiers: quantities chosen for each date separately. */
+  const [dateQty, setDateQty] = useState<Record<string, Record<string, number>>>({});
   const [day, setDay] = useState(today);
   const [dateId, setDateId] = useState<string | null>(null);
   /** Multi-date events: chosen date ids. null = nothing touched yet (first upcoming date). */
@@ -177,49 +180,137 @@ export default function EventTicketPanel({
   const scheduleDay = activeDay || (defaultDate ? dateIso(defaultDate) : visibleDates[0] ? dateIso(visibleDates[0]) : '');
   const slotWord = grouped ? 'séance' : 'date';
 
+  // Per-date tiers: a tier with event_date_id is only sold on that date (NULL = every date).
+  const activeDateIds = multiPick ? selectedIds : selectedDateId ? [selectedDateId] : [];
+  const perDateLists = multiPick && mode === 'open' && needsPerDateLists(types, selectedIds);
+  const dateTiers = useMemo(() => {
+    if (!(showSchedule && mode === 'open')) return types;
+    if (perDateLists) return types;
+    if (activeDateIds.length === 1) return tiersForDate(types, activeDateIds[0]);
+    // Several dates, no date-scoped tier: unchanged. No date yet: hide date-scoped tiers.
+    return activeDateIds.length === 0 ? types.filter((ticket) => !ticket.event_date_id) : types;
+  }, [types, showSchedule, mode, perDateLists, activeDateIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const priceOf = (ticketId: string) => Number(types.find((ticket) => ticket.id === ticketId)?.price || 0);
   const selections = useMemo(
     () => Object.entries(qty)
-      .filter(([, quantity]) => quantity > 0)
+      .filter(([ticket_type_id, quantity]) => quantity > 0 && dateTiers.some((ticket) => ticket.id === ticket_type_id))
       .map(([ticket_type_id, quantity]) => ({
         ticket_type_id,
         quantity,
         price: Number(types.find((ticket) => ticket.id === ticket_type_id)?.price || 0),
       })),
-    [qty, types],
+    [qty, types, dateTiers],
   );
   const dateFactor = Math.max(1, nDates);
+  /** Per-date lists: one line per (date, tier) with its own quantity. */
+  const perDateLines = useMemo(() => {
+    if (!perDateLists) return [] as LineAllocation[];
+    const lines: LineAllocation[] = [];
+    for (const dateId of selectedIds) {
+      for (const ticket of tiersForDate(types, dateId)) {
+        const quantity = dateQty[dateId]?.[ticket.id] || 0;
+        if (quantity > 0) lines.push({ ticket_type_id: ticket.id, event_date_id: dateId, quantity });
+      }
+    }
+    return lines;
+  }, [perDateLists, selectedIds, types, dateQty]);
   // Fees and totals are for every chosen date (same quantities per date).
   const orderSelections = useMemo(
-    () => selections.map((item) => ({ ...item, quantity: item.quantity * dateFactor })),
-    [selections, dateFactor],
+    () => {
+      if (perDateLists) {
+        const totals: Record<string, number> = {};
+        for (const line of perDateLines) totals[line.ticket_type_id] = (totals[line.ticket_type_id] || 0) + line.quantity;
+        return Object.entries(totals).map(([ticket_type_id, quantity]) => ({ ticket_type_id, quantity, price: priceOf(ticket_type_id) }));
+      }
+      return selections.map((item) => ({ ...item, quantity: item.quantity * dateFactor }));
+    },
+    [selections, dateFactor, perDateLists, perDateLines, types], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const { fees } = useFeeCalculation(event.id, orderSelections);
   const subtotal = orderSelections.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const total = subtotal + (fees.total_buyer_fees || 0);
-  /** Tickets per date. */
-  const count = selections.reduce((sum, item) => sum + item.quantity, 0);
   /** Tickets in the whole order. */
-  const orderCount = count * dateFactor;
-  const multiLine = multiPick && nDates > 1 && count > 0;
+  const perDateTotal = perDateLines.reduce((sum, line) => sum + line.quantity, 0);
+  /** Tickets per date. */
+  const count = perDateLists ? perDateTotal : selections.reduce((sum, item) => sum + item.quantity, 0);
+  const orderCount = perDateLists ? perDateTotal : count * dateFactor;
+  const multiLine = multiPick && nDates > 1 && count > 0 && !perDateLists;
   // Stock is per ticket type for all dates together.
-  const shortStock = multiPick && selections.some((item) => {
-    const ticket = types.find((row) => row.id === item.ticket_type_id);
-    return ticket ? item.quantity * dateFactor > Number(ticket.available) : false;
-  });
+  const shortStock = perDateLists
+    ? orderSelections.some((item) => {
+        const ticket = types.find((row) => row.id === item.ticket_type_id);
+        return ticket ? item.quantity > Number(ticket.available) : false;
+      })
+    : multiPick && selections.some((item) => {
+        const ticket = types.find((row) => row.id === item.ticket_type_id);
+        return ticket ? item.quantity * dateFactor > Number(ticket.available) : false;
+      });
   const ignoreCart = useMetaAddToCart(event.id, qty, (id) => Number(types.find((ticket) => ticket.id === id)?.price || 0), event.currency, dateFactor);
   // One ticket of the cheapest on-sale tier, once. Does not count as an AddToCart (only real +/- taps do).
   const didPreselect = useRef(false);
+  // EventDetails loads event_dates right after ticket_types. While dates are still empty
+  // on an event that has date-scoped tiers, wait before pre-selecting so the first date wins.
+  const waitingForDates = mode === 'open' && types.some((ticket) => !!ticket.event_date_id)
+    && (visibleDates.length === 0 || (showSchedule && activeDateIds.length === 0));
   useEffect(() => {
     if (didPreselect.current) return;
-    const next = preselectedTicketQty(types, mode);
+    if (waitingForDates) return;
+    const next = preselectedTicketQty(perDateLists ? [] : dateTiers, mode);
     const ticketId = Object.keys(next)[0];
     if (!ticketId) return;
     didPreselect.current = true;
     primeAddToCart(event.id, ticketId, next[ticketId]);
     ignoreCart(next);
     setQty((prev) => (Object.values(prev).some((quantity) => quantity > 0) ? prev : { ...prev, ...next }));
-  }, [types, mode, event.id, ignoreCart]);
-  const openTiers = types.filter(onSale);
+  }, [types, dateTiers, perDateLists, waitingForDates, mode, event.id, ignoreCart]);
+
+  // Switching dates: drop quantities of tiers not sold on the newly selected date(s),
+  // and when nothing is left, pre-select that date's default tier.
+  const dateKey = `${perDateLists ? 'per-date' : 'shared'}:${activeDateIds.join(',')}`;
+  const prevDateKey = useRef<string | null>(null);
+  const prevSelectedIds = useRef<string[]>([]);
+  useEffect(() => {
+    if (!(showSchedule && mode === 'open')) return;
+    if (prevDateKey.current === null) {
+      prevDateKey.current = dateKey;
+      prevSelectedIds.current = activeDateIds;
+      return;
+    }
+    if (prevDateKey.current === dateKey) return;
+    const wasPerDate = prevDateKey.current.startsWith('per-date');
+    const previousIds = prevSelectedIds.current;
+    prevDateKey.current = dateKey;
+    prevSelectedIds.current = activeDateIds;
+    didPreselect.current = true;
+    if (perDateLists) {
+      setDateQty((prev) => {
+        const next: Record<string, Record<string, number>> = {};
+        for (const id of selectedIds) {
+          if (prev[id]) { next[id] = prev[id]; continue; }
+          if (!wasPerDate && previousIds.includes(id)) {
+            // Carry over what was chosen while a single date was selected.
+            const carried = Object.fromEntries(Object.entries(qty).filter(([tid, q]) => q > 0 && tiersForDate(types, id).some((t) => t.id === tid)));
+            next[id] = Object.keys(carried).length ? carried : preselectedTicketQty(tiersForDate(types, id), mode);
+          } else {
+            next[id] = preselectedTicketQty(tiersForDate(types, id), mode);
+          }
+        }
+        return next;
+      });
+      return;
+    }
+    let base = qty;
+    if (wasPerDate && activeDateIds.length === 1) base = dateQty[activeDateIds[0]] ?? {};
+    let cleaned = dropIncompatibleQty(base, types, activeDateIds);
+    if (!Object.values(cleaned).some((q) => q > 0) && activeDateIds.length > 0) {
+      cleaned = { ...cleaned, ...preselectedTicketQty(dateTiers, mode) };
+    }
+    if (cleaned !== qty) setQty(cleaned);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateKey, showSchedule, mode]);
+
+  const openTiers = dateTiers.filter(onSale);
   const minOpen = openTiers.length ? Math.min(...openTiers.map((ticket) => Number(ticket.price))) : 0;
   // Live promo on the cheapest ticket on sale (same source as the listing cards and the mobile app).
   const fromPrices = useEventFromPrices();
@@ -246,11 +337,20 @@ export default function EventTicketPanel({
     setDateId(id);
   };
 
-  const change = (ticket: TicketType, delta: number) => {
+  const change = (ticket: TicketType, delta: number, forDateId?: string) => {
     // max_per_order applies to each date line; stock is shared by all chosen dates.
     // Same fallback as before when `available` is missing; with several dates the
     // stock is split across them (shortStock below blocks an order that doesn't fit).
     const available = Number(ticket.available) || ticket.max_per_order || 10;
+    if (forDateId) {
+      const cap = Math.max(1, Math.min(ticket.max_per_order || 10, available));
+      setDateQty((prev) => {
+        const current = prev[forDateId] || {};
+        const next = Math.min(cap, Math.max(0, (current[ticket.id] || 0) + delta));
+        return { ...prev, [forDateId]: { ...current, [ticket.id]: next } };
+      });
+      return;
+    }
     const stockCap = multiPick && dateFactor > 1 ? Math.floor(available / dateFactor) : available;
     const cap = Math.max(1, Math.min(ticket.max_per_order || 10, stockCap));
     setQty((prev) => {
@@ -262,6 +362,20 @@ export default function EventTicketPanel({
   const buy = () => {
     if (count === 0) return;
     if (noDate || shortStock) return;
+    if (perDateLists) {
+      navigate('/checkout', {
+        state: {
+          tickets: Object.fromEntries(orderSelections.map((item) => [item.ticket_type_id, item.quantity])),
+          totals: { subtotal, processingFee: 0, total },
+          currency: event.currency,
+          eventId: event.id,
+          eventDateId: null,
+          eventDateIds: selectedIds,
+          lineAllocations: perDateLines,
+        },
+      });
+      return;
+    }
     if (multiPick && selectedIds.length > 1) {
       const perDate = Object.fromEntries(selections.map((item) => [item.ticket_type_id, item.quantity]));
       const lineAllocations = buildLineAllocations(perDate, selectedIds);
@@ -413,7 +527,47 @@ export default function EventTicketPanel({
         <p className="mt-3 text-[14px] leading-relaxed text-ink-3">Tous les billets en vente ont été pris.</p>
       )}
 
-      {(mode === 'open' || mode === 'date') && (
+      {perDateLists && (
+        <div className="mt-4 space-y-5">
+          {selectedIds.map((dateId) => {
+            const row = visibleDates.find((item) => item.id === dateId);
+            const label = row ? formatCalendarDate(dateIso(row), { weekday: 'short', day: 'numeric', month: 'short' }, TZ) : '';
+            const rows = tiersForDate(types, dateId).filter(onSale);
+            return (
+              <div key={dateId}>
+                <p className="text-[13px] font-semibold text-ink-2">{label}</p>
+                <div className="mt-2 space-y-3">
+                  {rows.length === 0 && (
+                    <p className="text-[13px] text-ink-3">Aucun billet en vente pour cette {slotWord}.</p>
+                  )}
+                  {rows.map((ticket) => {
+                    const note = showNote(ticket.description);
+                    const current = dateQty[dateId]?.[ticket.id] || 0;
+                    return (
+                      <div key={`${dateId}-${ticket.id}`} className="flex items-center justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold">{ticket.name}</p>
+                          <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max par {slotWord}</p>
+                          {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
+                          <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
+                          {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}
+                        </div>
+                        <div className="flex h-10 items-center rounded-[12px] border border-line">
+                          <button type="button" aria-label={`Retirer ${ticket.name} ${label}`} onClick={() => change(ticket, -1, dateId)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>
+                          <span className="w-6 text-center text-[14px] font-semibold tabular-nums">{current}</span>
+                          <button type="button" aria-label={`Ajouter ${ticket.name} ${label}`} onClick={() => change(ticket, 1, dateId)} className="grid h-10 w-9 place-items-center"><Plus size={14} /></button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!perDateLists && (mode === 'open' || mode === 'date') && (
         <div className="mt-4 space-y-3">
           {(mode === 'date' ? types.filter((ticket) => paid(ticket) && ticket.sales_enabled !== false) : openTiers).map((ticket) => {
             const note = showNote(ticket.description);
