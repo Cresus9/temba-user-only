@@ -302,7 +302,8 @@ export default function EventDetails() {
               quantity,
               available,
               max_per_order,
-              sales_enabled
+              sales_enabled,
+              event_date_id
             )
           `);
         query = isEventUuid(lookup)

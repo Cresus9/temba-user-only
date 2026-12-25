@@ -130,6 +130,8 @@ export interface TicketType {
   on_sale?: boolean;   // when false, stop selling
   is_paused?: boolean; // temporary pause
   sales_enabled?: boolean; // authoritative flag from DB/view
+  /** Optional event_dates.id: tier sold only on that date. NULL/absent = every date. */
+  event_date_id?: string | null;
   status?: 'AVAILABLE' | 'SOLD_OUT' | 'PAUSED' | string;
   created_at?: string;
   updated_at?: string;
