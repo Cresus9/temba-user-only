@@ -248,13 +248,15 @@ export default function Home() {
                 {featured.map((event) => (
                   <div key={event.id} className="w-full min-w-full shrink-0 snap-start">
                     <Link to={eventPublicPath(event)} className="grid grid-cols-1 overflow-hidden rounded-2xl bg-white text-ink md:grid-cols-[112px_minmax(0,1fr)] min-[1100px]:grid-cols-[200px_minmax(0,1fr)]">
-                      <div className="relative aspect-[5/4] min-w-0 overflow-hidden md:aspect-auto md:min-h-[140px] min-[1100px]:min-h-[250px]">
+                      <div className="relative h-[200px] min-w-0 overflow-hidden md:h-auto md:min-h-[140px] min-[1100px]:min-h-[250px]">
                         <FlyerFrame src={event.image_url} alt={event.title} eager className="absolute inset-0 h-full w-full rounded-none" />
                         <span className="absolute left-2 top-2 rounded-md bg-[#F6B84A] px-2 py-1 text-[12px] font-semibold text-ink">À la une</span>
                       </div>
-                      <div className="flex min-w-0 flex-col p-3.5 min-[1100px]:p-5">
+                      <div className="flex min-w-0 flex-col px-3.5 py-2.5 md:p-3.5 min-[1100px]:p-5">
+                        <div className="flex flex-wrap items-baseline gap-x-2 md:block">
                         <p className="text-[12px] font-semibold text-ink-3">{featuredKind(event)}</p>
-                        <p className="mt-2 text-[13px] font-semibold text-brand">{event.is_permanent ? 'Ouvert tous les jours' : `${formatCalendarDate(event.date, { weekday: 'short', day: 'numeric', month: 'short' }, event.timezone)}${formatEventTime(event.time) ? ` · ${formatEventTime(event.time)}` : ''}`}</p>
+                        <p className="text-[13px] font-semibold text-brand md:mt-2">{event.is_permanent ? 'Ouvert tous les jours' : `${formatCalendarDate(event.date, { weekday: 'short', day: 'numeric', month: 'short' }, event.timezone)}${formatEventTime(event.time) ? ` · ${formatEventTime(event.time)}` : ''}`}</p>
+                        </div>
                         <p className="mt-1 font-display text-[17px] font-bold leading-tight min-[1100px]:text-[22px]">{event.title}</p>
                         <p className="mt-1 text-[12.5px] text-ink-3 min-[1100px]:text-[13.5px]">{shortPlace(event.location, event.city).label}</p>
                         <FeaturedHeroPrice event={event} />

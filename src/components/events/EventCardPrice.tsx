@@ -21,7 +21,7 @@ export function useCardPrice(event: PriceEvent): CardPrice & ReturnType<typeof e
 export function FeaturedHeroPrice({ event }: { event: PriceEvent }) {
   const price = useCardPrice(event);
   return (
-    <span className="mt-auto block pt-2">
+    <span className="mt-auto block pt-1 md:pt-2">
       <span className="block text-[14px] font-semibold">{price.label.replace(/\s·\svente pas encore ouverte$/i, '')}</span>
       {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} compact className="mt-0.5" /> : null}
       {/vente pas encore ouverte/i.test(price.label) ? (

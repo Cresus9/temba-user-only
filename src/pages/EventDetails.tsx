@@ -601,8 +601,8 @@ export default function EventDetails() {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#14162B] via-[#14162B]/75 to-[#14162B]/40" />
         {phone ? (
-          <div className="relative px-5 pb-4 pt-3">
-            <div className="flex flex-col items-center gap-3">
+          <div className="relative px-5 pb-3 pt-2.5">
+            <div className="flex flex-col items-center gap-2.5">
               {event.image_url ? (
                 <img
                   src={event.image_url}
@@ -612,7 +612,7 @@ export default function EventDetails() {
                   onError={() => (heroOriginal ? setHeroLoaded(true) : setHeroOriginal(true))}
                   alt={`Affiche ${event.title}`}
                   decoding="async"
-                  className={`mx-auto max-h-[360px] w-auto max-w-full rounded-[12px] object-contain shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${heroLoaded ? '' : 'min-h-[300px]'}`}
+                  className={`mx-auto max-h-[210px] w-auto max-w-full rounded-[12px] object-contain shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${heroLoaded ? '' : 'min-h-[210px]'}`}
                 />
               ) : null}
               <div className="w-full min-w-0 text-white [&_h1]:!text-white [&_p]:!text-white">
