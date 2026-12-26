@@ -213,7 +213,7 @@ export default function EventDetails() {
   const [heroOriginal, setHeroOriginal] = useState(false);
   // Keeps the flyer's space while it downloads so the title does not jump.
   const [heroLoaded, setHeroLoaded] = useState(false);
-  // Phones get the app layout: small poster beside the title, tickets right below.
+  // Phones: large poster on top, then title, date and venue, tickets right below.
   const phone = usePhoneLayout();
   // Facebook / Instagram in-app browser: no app banner above the tickets (it pushed VIP off the first screen).
   const metaInApp = useMemo(() => isMetaInAppBrowser(), []);
@@ -601,20 +601,21 @@ export default function EventDetails() {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#14162B] via-[#14162B]/75 to-[#14162B]/40" />
         {phone ? (
-          <div className="relative px-5 py-4">
-            <div className="flex items-start gap-4">
+          <div className="relative px-5 pb-3 pt-2.5">
+            <div className="flex flex-col items-center gap-2.5">
               {event.image_url ? (
                 <img
-                  src={(!heroOriginal && resizedImageUrl(event.image_url, 240)) || event.image_url}
-                  onError={() => setHeroOriginal(true)}
+                  src={event.image_url}
+                  srcSet={heroOriginal ? undefined : flyerSrcSet(event.image_url, [360, 480, 640, 960, 1280])}
+                  sizes="90vw"
+                  onLoad={() => setHeroLoaded(true)}
+                  onError={() => (heroOriginal ? setHeroLoaded(true) : setHeroOriginal(true))}
                   alt={`Affiche ${event.title}`}
-                  width={88}
-                  height={104}
                   decoding="async"
-                  className="h-[104px] w-[88px] shrink-0 rounded-[10px] bg-white/10 object-cover"
+                  className={`mx-auto max-h-[210px] w-auto max-w-full rounded-[12px] object-contain shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${heroLoaded ? '' : 'min-h-[210px]'}`}
                 />
               ) : null}
-              <div className="min-w-0 flex-1 text-white [&_h1]:!text-white [&_p]:!text-white">
+              <div className="w-full min-w-0 text-white [&_h1]:!text-white [&_p]:!text-white">
                 {kindLabel && <p className="text-[12px] font-semibold uppercase tracking-[0.04em] !text-white/70">{categoryLabelFr(kindLabel)}</p>}
                 <h1 className="mt-0.5 font-display text-[21px] font-bold leading-[1.12] tracking-[-0.02em] !text-white">{event.title}</h1>
                 <p className="mt-2 flex items-start gap-1.5 text-[14px] leading-snug !text-white">
