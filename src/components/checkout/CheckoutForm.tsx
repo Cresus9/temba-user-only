@@ -16,6 +16,12 @@ import { orderDateFields, type LineAllocation } from '../../utils/lineAllocation
 import { stripePaymentService, FXQuote } from '../../services/stripePaymentService';
 import { pawapayService } from '../../services/pawapayService';
 import { formatCheckoutPrice } from '../../utils/formatters';
+import {
+  mobileMoneyAvailableForCurrency,
+  normalizeCurrencyCode,
+  isExplicitXof,
+  roundMoneyForCurrency,
+} from '../../utils/currencyAmount';
 import { persistGuestWallet, realGuestEmail, resolveGuestEmail, resolveGuestName } from '../../services/guestTicketService';
 import CountryCodeSelector from '../CountryCodeSelector';
 import { isValidPhone, normalizePhone } from '../../utils/phoneValidation';
@@ -102,7 +108,14 @@ export default function CheckoutForm({
   // Marketing consent: separate from the automatic ticket message, unchecked until the buyer ticks it.
   const [marketingOptIn, setMarketingOptIn] = useState(true);
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>('mobile_money');
+  // Mobile Money is XOF only. USD (and other non-XOF) events are card only.
+  const mobileMoneyAvailable = mobileMoneyAvailableForCurrency(currency);
+  const chargeCurrency = normalizeCurrencyCode(currency) || 'XOF';
+  // Card-only checkout: a currency is set and it is not XOF (USD, EUR, ...).
+  const isNativeCurrencyCheckout = !mobileMoneyAvailable;
+  // FX quote only for explicit XOF, exactly as before.
+  const usesXofFxQuote = isExplicitXof(currency);
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'mobile_money'>(mobileMoneyAvailable ? 'mobile_money' : 'card');
   const [isProcessing, setIsProcessing] = useState(false);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [payError, setPayError] = useState<MobileMoneyError | null>(null);
@@ -169,7 +182,10 @@ export default function CheckoutForm({
   const { fees } = useFeeCalculation(eventId, pricedSelections);
   const subtotal = pricedSelections.reduce((s, it) => s + it.price * it.quantity, 0);
   const buyerFees = fees.total_buyer_fees || 0;
-  const grandTotal = subtotal + buyerFees + addonTotal;
+  // XOF: unchanged (whole FCFA are rounded where the amount is sent/displayed, as before).
+  // USD/EUR/...: keep cents (e.g. 19.99 stays 19.99).
+  const rawGrandTotal = subtotal + buyerFees + addonTotal;
+  const grandTotal = isNativeCurrencyCheckout ? roundMoneyForCurrency(rawGrandTotal, chargeCurrency) : rawGrandTotal;
 
   // Detect if this is a FREE order (all tickets are free)
   const isFreeOrder = grandTotal === 0 && subtotal === 0;
@@ -225,6 +241,11 @@ export default function CheckoutForm({
     }
   };
 
+  // Card-only currencies can never sit on Mobile Money (e.g. currency prop arriving late).
+  useEffect(() => {
+    if (!mobileMoneyAvailable && paymentMethod !== 'card') setPaymentMethod('card');
+  }, [mobileMoneyAvailable, paymentMethod]);
+
   // Load saved payment methods on component mount
   useEffect(() => {
     const loadSavedMethods = async () => {
@@ -254,6 +275,7 @@ export default function CheckoutForm({
         } else {
           // No saved card methods — leave default (Orange Money) selected
           setUseNewMethod(true);
+          if (!mobileMoneyAvailable) setPaymentMethod('card');
         }
       } catch (error) {
         console.error('Error loading saved payment methods:', error);
@@ -271,7 +293,7 @@ export default function CheckoutForm({
     const fetchFXQuote = async () => {
       console.log('🔍 FX Quote check:', { paymentMethod, grandTotal, currency });
       
-      if (paymentMethod === 'card' && grandTotal > 0 && currency === 'XOF') {
+      if (paymentMethod === 'card' && grandTotal > 0 && usesXofFxQuote) {
         console.log('✅ Fetching FX quote for card payment...');
         setLoadingFxQuote(true);
         try {
@@ -301,7 +323,7 @@ export default function CheckoutForm({
     };
 
     fetchFXQuote();
-  }, [paymentMethod, grandTotal, currency]);
+  }, [paymentMethod, grandTotal, currency, usesXofFxQuote]);
 
   // Card: the order exists before the card is confirmed, so the delivery number is saved first
   // and finalize-order can use it even when the webhook is fast. Never blocks the payment.
@@ -614,7 +636,7 @@ export default function CheckoutForm({
       event_id: eventId,
       method: paymentMethod,
       provider: trackedProvider,
-      amount: Math.round(grandTotal),
+      amount: isNativeCurrencyCheckout ? grandTotal : Math.round(grandTotal),
       currency: currency || 'XOF',
     });
 
@@ -1330,9 +1352,10 @@ export default function CheckoutForm({
 
               {/* Unified Payment Method Selector — 3 tiles like the mobile app */}
               <p className="text-[13px] font-semibold text-ink">Payer avec</p>
-              <div className="grid grid-cols-3 gap-2 md:gap-3">
+              <div className={mobileMoneyAvailable ? 'grid grid-cols-3 gap-2 md:gap-3' : 'grid grid-cols-1 gap-2 md:gap-3'}>
 
-                {/* Orange Money */}
+                {/* Orange Money (XOF events only) */}
+                {mobileMoneyAvailable && (
                 <button
                   type="button"
                   onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setPhoneError(null); setFormData({ ...formData, provider: 'orange', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'orange' }); }}
@@ -1353,8 +1376,10 @@ export default function CheckoutForm({
                     </span>
                   )}
                 </button>
+                )}
 
-                {/* Moov Money */}
+                {/* Moov Money (XOF events only) */}
+                {mobileMoneyAvailable && (
                 <button
                   type="button"
                   onClick={() => { setPaymentMethod('mobile_money'); setOtpError(null); setPayError(null); setPhoneError(null); setFormData({ ...formData, provider: 'moov', preAuthorisationCode: '' }); trackCheckoutEvent('payment_method_selected', { event_id: eventId, method: 'mobile_money', provider: 'moov' }); }}
@@ -1384,6 +1409,7 @@ export default function CheckoutForm({
                     </span>
                   )}
                 </button>
+                )}
 
                 {/* Card */}
                 <button
@@ -1814,8 +1840,8 @@ export default function CheckoutForm({
                     </div>
                   )}
 
-                  {/* FX Quote Error */}
-                  {!loadingFxQuote && !fxQuote && paymentMethod === 'card' && (
+                  {/* FX Quote Error (XOF only: other currencies are charged natively, no FX) */}
+                  {usesXofFxQuote && !loadingFxQuote && !fxQuote && paymentMethod === 'card' && (
                     <div className="flex items-start gap-2.5 p-3 bg-red-50 border border-red-200 rounded-lg">
                       <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
                       <span className="text-[13px] text-red-700 leading-relaxed">
@@ -1828,7 +1854,7 @@ export default function CheckoutForm({
                   {fxQuote && !loadingFxQuote && (
                     <StripeElementsProvider>
                       <StripePaymentForm
-                        xofAmountMinor={Math.round(grandTotal)}
+                        xofAmountMinor={usesXofFxQuote ? Math.round(grandTotal) : grandTotal}
                         eventId={eventId}
                         userId={user?.id}
                         guestEmail={isGuestCheckout ? formData.email.trim() : undefined}
@@ -1849,8 +1875,32 @@ export default function CheckoutForm({
                     </StripeElementsProvider>
                   )}
 
+                  {/* Non-XOF (USD, ...): Stripe card form charged natively in the event currency */}
+                  {isNativeCurrencyCheckout && paymentMethod === 'card' && grandTotal > 0 && (
+                    <StripeElementsProvider>
+                      <StripePaymentForm
+                        xofAmountMinor={grandTotal}
+                        eventId={eventId}
+                        userId={user?.id}
+                        guestEmail={isGuestCheckout ? formData.email.trim() : undefined}
+                        guestPhone={isGuestCheckout && formData.phone ? toInternationalPhone(formData.phone, phoneCountryCode) : undefined}
+                        tickets={tickets}
+                        eventDateId={eventDateId}
+                        lineAllocations={lineAllocations}
+                        subtotal={subtotal}
+                        serviceFees={buyerFees}
+                        currency={chargeCurrency}
+                        onOrderCreated={handleStripeOrderCreated}
+                        onSuccess={handleStripePaymentSuccess}
+                        onError={handleStripePaymentError}
+                        isProcessing={isProcessing}
+                        setIsProcessing={setIsProcessing}
+                      />
+                    </StripeElementsProvider>
+                  )}
+
                   {/* Fallback to basic form if FX quote fails */}
-                  {!fxQuote && !loadingFxQuote && paymentMethod === 'card' && (
+                  {!isNativeCurrencyCheckout && !fxQuote && !loadingFxQuote && paymentMethod === 'card' && (
                     <div className="space-y-4">
                       <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                         <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />

@@ -104,5 +104,10 @@ export const formatCurrency = (amount: number, currency: string = 'XOF'): string
 };
 
 /** Same house format as formatCurrency for XOF; kept as a named checkout helper. */
-export const formatCheckoutPrice = (amount: number, currency: string = 'XOF'): string =>
-  formatCurrency(amount, currency);
+export const formatCheckoutPrice = (amount: number, currency: string = 'XOF'): string => {
+  // USD checkout shows the familiar "$19.99" / "$200.00" instead of the fr-FR "19,99 $US".
+  if ((currency ?? '').trim().toUpperCase() === 'USD') {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(amount) || 0);
+  }
+  return formatCurrency(amount, currency);
+};

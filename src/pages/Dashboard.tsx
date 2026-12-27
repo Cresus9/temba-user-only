@@ -6,6 +6,7 @@ import { useEvents } from '../context/EventContext';
 import { userService } from '../services/userService';
 import { transferredTicketsService, type TransferredTicket } from '../services/transferredTicketsService';
 import { calendarDayInZone, formatCalendarDate, isPlaceholderEmail } from '../utils/formatters';
+import { eventToday } from '../utils/eventDisplay';
 import { formatPhoneForDisplay } from '../utils/phoneValidation';
 import toast from 'react-hot-toast';
 import type { DashboardStats } from '../services/userService';
@@ -92,7 +93,7 @@ export default function Dashboard() {
   const today = calendarDayInZone();
   const imageByTitle = new Map(events.map((event) => [event.title, event.image_url]));
   const showcase = events
-    .filter((event) => !event.is_permanent && String(event.date || '').split('T')[0] >= today && event.status === 'PUBLISHED')
+    .filter((event) => !event.is_permanent && String(event.date || '').split('T')[0] >= eventToday(event, today) && event.status === 'PUBLISHED')
     .slice(0, 3)
     .map((event) => ({
       id: event.id,

@@ -11,6 +11,8 @@ export interface ScheduleSpan {
   startTime?: string | null;
   /** End clock of the final day (`HH:MM`). Missing → end of day is next midnight. */
   endTime?: string | null;
+  /** IANA timezone of the event. Missing → Africa/Ouagadougou. */
+  timeZone?: string | null;
 }
 
 export interface ScheduleDateRow {
@@ -76,6 +78,7 @@ export function spanFor(event: Event, extra?: ScheduleSpan | null): ScheduleSpan
     max,
     startTime: timesApply ? extra?.startTime ?? event.time ?? null : event.time ?? null,
     endTime: timesApply ? extra?.endTime ?? null : null,
+    timeZone: event.timezone || extra?.timeZone || null,
   };
 }
 
@@ -119,6 +122,54 @@ export function ouagaInstant(day: string, hour = 0, minute = 0, second = 0, ms =
   return new Date(Date.UTC(year, month - 1, date, hour, minute, second, ms));
 }
 
+/** Event timezone, defaulting to Africa/Ouagadougou (and for unknown IANA ids). */
+export function eventTimeZone(timezone?: string | null): string {
+  const tz = String(timezone || '').trim();
+  if (!tz || tz === TZ) return TZ;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return tz;
+  } catch {
+    return TZ;
+  }
+}
+
+/** "Today" (YYYY-MM-DD) on the event's own calendar. */
+export function todayForEvent(event: { timezone?: string | null }, now: Date = new Date()): string {
+  return calendarDayInZone(eventTimeZone(event.timezone), now);
+}
+
+function zoneOffsetMs(instant: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(instant));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUtc - Math.floor(instant / 1000) * 1000;
+}
+
+/**
+ * Instant of a wall clock (`day` + hour:minute) in `timeZone`.
+ * Africa/Ouagadougou is exactly `ouagaInstant` (UTC+0, no DST).
+ */
+export function zonedInstant(day: string, hour: number, minute: number, timeZone?: string | null): Date {
+  const zone = eventTimeZone(timeZone);
+  if (zone === TZ) return ouagaInstant(day, hour, minute, 0);
+  const [year, month, date] = ymd(day).split('-').map(Number);
+  const wall = Date.UTC(year, month - 1, date, hour, minute, 0);
+  let instant = wall - zoneOffsetMs(wall, zone);
+  const second = zoneOffsetMs(instant, zone);
+  if (wall - second !== instant) instant = wall - second;
+  return new Date(instant);
+}
+
 /** Accept a Date, an Ouaga local ISO clock, or a calendar day (start of that day). */
 export function resolveNow(now: Date | string = new Date()): Date {
   if (now instanceof Date) return now;
@@ -136,20 +187,20 @@ export function resolveNow(now: Date | string = new Date()): Date {
  * `end_time` earlier than `start_time` is the next calendar morning.
  * No `end_time` → next midnight (`00:00` of finalDay + 1).
  */
-export function endOfFinalEvent(day: string, startTime?: string | null, endTime?: string | null): Date | null {
+export function endOfFinalEvent(day: string, startTime?: string | null, endTime?: string | null, timeZone?: string | null): Date | null {
   const finalDay = ymd(day);
   if (!finalDay) return null;
   const end = parseClock(endTime);
-  if (!end) return ouagaInstant(addDays(finalDay, 1), 0, 0, 0);
+  if (!end) return zonedInstant(addDays(finalDay, 1), 0, 0, timeZone);
   const start = parseClock(startTime);
   const overnight = Boolean(start && (end.hour < start.hour || (end.hour === start.hour && end.minute < start.minute)));
   const endDay = overnight ? addDays(finalDay, 1) : finalDay;
-  return ouagaInstant(endDay, end.hour, end.minute, 0);
+  return zonedInstant(endDay, end.hour, end.minute, timeZone);
 }
 
 /** First instant the event is delisted: end of the final day plus 12 hours. */
-export function listingClosesAt(day: string, startTime?: string | null, endTime?: string | null): Date | null {
-  const end = endOfFinalEvent(day, startTime, endTime);
+export function listingClosesAt(day: string, startTime?: string | null, endTime?: string | null, timeZone?: string | null): Date | null {
+  const end = endOfFinalEvent(day, startTime, endTime, timeZone);
   return end ? new Date(end.getTime() + LISTING_GRACE_MS) : null;
 }
 
@@ -159,8 +210,9 @@ export function isWithinListingWindow(
   now: Date | string = new Date(),
   startTime?: string | null,
   endTime?: string | null,
+  timeZone?: string | null,
 ): boolean {
-  const closes = listingClosesAt(day, startTime, endTime);
+  const closes = listingClosesAt(day, startTime, endTime, timeZone);
   if (!closes) return true;
   return resolveNow(now).getTime() < closes.getTime();
 }
@@ -172,7 +224,7 @@ export function isWithinListingWindow(
  */
 export function isPastSpan(span: ScheduleSpan, now: Date | string = new Date()): boolean {
   if (!span.max) return false;
-  return !isWithinListingWindow(span.max, now, span.startTime, span.endTime);
+  return !isWithinListingWindow(span.max, now, span.startTime, span.endTime, span.timeZone);
 }
 
 export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
@@ -199,11 +251,54 @@ export function overlaps(span: ScheduleSpan, start: string, end: string): boolea
   return span.dates.some((day) => day >= start && day <= end) || (span.min <= end && span.max >= start && Boolean(span.min));
 }
 
-export function cityKey(event: Event): 'ouaga' | 'bobo' | 'abidjan' | 'other' {
+export type CityKey = 'ouaga' | 'bobo' | 'abidjan' | 'newyork' | 'other' | (string & {});
+
+/** Lowercase, accent-free, punctuation → spaces. */
+export function normalizeCityText(value?: string | null): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const NEW_YORK_NAMES = new Set(['new york', 'new york city', 'nyc', 'ny', 'new york ny', 'new york city ny']);
+
+export function isNewYorkName(value?: string | null): boolean {
+  const n = normalizeCityText(value);
+  if (!n) return false;
+  if (NEW_YORK_NAMES.has(n)) return true;
+  return /^(new york|new york city)( |$)/.test(n) || /(^| )nyc( |$)/.test(n);
+}
+
+function titleCaseCity(normalized: string): string {
+  return normalized.replace(/(^| )([a-z])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+}
+
+/** True for events located in the United States (country or US timezone). */
+export function isUsEvent(event: Pick<Event, 'country_code' | 'timezone'>): boolean {
+  if (String(event.country_code || '').toUpperCase() === 'US') return true;
+  const tz = String(event.timezone || '');
+  return US_EVENT_TIME_ZONES.has(tz) || tz.startsWith('America/Indiana/') || tz.startsWith('America/Kentucky/') || tz.startsWith('America/North_Dakota/');
+}
+
+const US_EVENT_TIME_ZONES = new Set([
+  'America/New_York', 'America/Detroit', 'America/Chicago', 'America/Denver', 'America/Phoenix',
+  'America/Los_Angeles', 'America/Anchorage', 'America/Juneau', 'America/Sitka', 'America/Metlakatla',
+  'America/Yakutat', 'America/Nome', 'America/Adak', 'America/Boise', 'America/Menominee',
+  'Pacific/Honolulu', 'America/Puerto_Rico',
+]);
+
+export function cityKey(event: Event): CityKey {
   const blob = `${event.city ?? ''} ${event.location ?? ''}`.toLowerCase();
   if (blob.includes('abidjan')) return 'abidjan';
   if (blob.includes('bobo')) return 'bobo';
   if (blob.includes('ouaga') || blob.includes('palais des congr')) return 'ouaga';
+  if (isNewYorkName(event.city) || (!normalizeCityText(event.city) && isNewYorkName(event.location))) return 'newyork';
+  // Other US cities: a stable key from the city name ("Los Angeles" → "los angeles").
+  const normalized = normalizeCityText(event.city);
+  if (normalized && isUsEvent(event)) return normalized;
   return 'other';
 }
 
@@ -211,7 +306,19 @@ export function cityName(key: ReturnType<typeof cityKey> | string): string {
   if (key === 'ouaga' || /ouaga/i.test(key)) return 'Ouagadougou';
   if (key === 'bobo' || /bobo/i.test(key)) return 'Bobo-Dioulasso';
   if (key === 'abidjan' || /abidjan/i.test(key)) return 'Abidjan';
+  if (key === 'newyork' || isNewYorkName(key)) return 'New York';
+  if (key && key !== 'other' && key === normalizeCityText(key)) return titleCaseCity(key);
   return key;
+}
+
+/** Display name for a raw `events.city` value ("NYC" → "New York"). */
+export function displayCityName(city?: string | null): string {
+  const raw = String(city || '').trim();
+  if (!raw) return '';
+  if (isNewYorkName(raw)) return 'New York';
+  const key = cityKey({ city: raw } as Event);
+  if (key === 'ouaga' || key === 'bobo' || key === 'abidjan') return cityName(key);
+  return raw;
 }
 
 export type CategoryKind = 'concert' | 'festival' | 'cinema' | 'sport' | 'attraction' | 'other';
@@ -226,13 +333,24 @@ export function categoryKind(name?: string | null): CategoryKind {
   return 'other';
 }
 
+/**
+ * "Today" for one event: the caller's `today` (Ouagadougou calendar) for
+ * Africa/Ouagadougou events, otherwise the calendar day in the event's own zone.
+ */
+export function eventToday(event: { timezone?: string | null }, today: string = calendarDayInZone(), now: Date | string = new Date()): string {
+  const zone = eventTimeZone(event.timezone);
+  if (zone === TZ) return today;
+  return calendarDayInZone(zone, resolveNow(now));
+}
+
 export function eventBadges(event: Event, span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): EventBadge[] {
   const out: EventBadge[] = [];
   if (event.is_permanent) {
     out.push({ kind: 'permanent', label: 'Ouvert toute l’année' });
     return out.slice(0, 2);
   }
-  if (isLiveSpan(span, today) || isGraceSpan(span, today, now)) out.push({ kind: 'live', label: 'En cours' });
+  const day = eventToday(event, today, now);
+  if (isLiveSpan(span, day) || isGraceSpan(span, day, now)) out.push({ kind: 'live', label: 'En cours' });
   else if (isPastSpan(span, now)) out.push({ kind: 'past', label: 'Terminé' });
   if (span.dates.length > 1 && !isPastSpan(span, now)) {
     out.push({ kind: 'dates', label: `${span.dates.length} dates` });
@@ -246,8 +364,9 @@ export function whenLabel(event: Event, span: ScheduleSpan, today = calendarDayI
   if (event.is_permanent) return 'Ouvert tous les jours';
   if (!span.min) return 'Date à confirmer';
   const tz = event.timezone || TZ;
-  if (isLiveSpan(span, today) || isGraceSpan(span, today, now)) {
-    if (span.max === today) return 'En cours · dernier jour';
+  const localDay = eventToday(event, today, now);
+  if (isLiveSpan(span, localDay) || isGraceSpan(span, localDay, now)) {
+    if (span.max === localDay) return 'En cours · dernier jour';
     const end = formatCalendarDate(span.max, { weekday: 'short', day: 'numeric', month: 'short' }, tz);
     return `En cours · jusqu’au ${end}`;
   }
@@ -354,11 +473,22 @@ export function groupAgenda(events: Event[], spans: Map<string, ScheduleSpan>, t
     return { id, title, hint, days };
   };
 
+  const dayOfEvent = (e: Event) => eventToday(e, today, now);
   const groups: Array<AgendaGroup | null> = [
-    take('live', 'En ce moment', '', (_e, span) => isLiveSpan(span, today) || isGraceSpan(span, today, now), (_e, span) => span.min),
-    take('weekend', 'Ce week-end', '', (_e, span) => overlaps(span, weekend.start, weekend.end), (e) => ymd(e.date)),
-    take('next', 'La semaine prochaine', '', (_e, span) => overlaps(span, next.start, next.end), (e) => ymd(e.date)),
-    take('month', 'Plus tard ce mois-ci', '', (e, span) => ymd(e.date).startsWith(month) && (span.max >= today || isGraceSpan(span, today, now)), (e) => ymd(e.date)),
+    take('live', 'En ce moment', '', (e, span) => isLiveSpan(span, dayOfEvent(e)) || isGraceSpan(span, dayOfEvent(e), now), (_e, span) => span.min),
+    take('weekend', 'Ce week-end', '', (e, span) => {
+      const bounds = eventTimeZone(e.timezone) === TZ ? weekend : weekendBounds(dayOfEvent(e));
+      return overlaps(span, bounds.start, bounds.end);
+    }, (e) => ymd(e.date)),
+    take('next', 'La semaine prochaine', '', (e, span) => {
+      const bounds = eventTimeZone(e.timezone) === TZ ? next : nextWeekBounds(dayOfEvent(e));
+      return overlaps(span, bounds.start, bounds.end);
+    }, (e) => ymd(e.date)),
+    take('month', 'Plus tard ce mois-ci', '', (e, span) => {
+      const day = dayOfEvent(e);
+      const m = eventTimeZone(e.timezone) === TZ ? month : day.slice(0, 7);
+      return ymd(e.date).startsWith(m) && (span.max >= day || isGraceSpan(span, day, now));
+    }, (e) => ymd(e.date)),
   ];
 
   const later = events.filter((event) => !used.has(event.id) && !event.is_permanent && !isPastSpan(spans.get(event.id) ?? spanFor(event), now));
