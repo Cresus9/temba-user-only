@@ -72,6 +72,22 @@ export function preselectedTicketQty(types: TicketType[], mode: Mode): Record<st
   return first ? { [first.id]: 1 } : {};
 }
 
+/**
+ * When every date-scoped tier in the selection belongs to the same date, that date.
+ * Used as a last guard so a single-date order never carries another day's event_date_id.
+ */
+export function tierScopedDateId(
+  selections: Array<{ ticket_type_id: string }>,
+  types: Array<{ id: string; event_date_id?: string | null }>,
+): string | null {
+  const ids = new Set<string>();
+  for (const item of selections) {
+    const tier = types.find((ticket) => ticket.id === item.ticket_type_id);
+    if (tier?.event_date_id) ids.add(tier.event_date_id);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
 function dateIso(row: PanelDate) {
   return slotDay(row);
 }
@@ -185,13 +201,21 @@ export default function EventTicketPanel({
   // Per-date tiers: a tier with event_date_id is only sold on that date (NULL = every date).
   const activeDateIds = multiPick ? selectedIds : selectedDateId ? [selectedDateId] : [];
   const perDateLists = multiPick && mode === 'open' && needsPerDateLists(types, selectedIds);
+  // Multi-day event whose earlier date(s) are past: only one upcoming date is left,
+  // so the date picker is hidden. That remaining date is the one being sold — not dates[0],
+  // which is the first (past) date of the event.
+  const soleUpcomingDate = !showSchedule && mode === 'open' && dates.length > 1 && visibleDates.length === 1
+    ? visibleDates[0]
+    : null;
   const dateTiers = useMemo(() => {
+    // Only one upcoming date left: hide tiers tied to the past date(s); keep global tiers (NULL).
+    if (soleUpcomingDate) return tiersForDate(types, soleUpcomingDate.id);
     if (!(showSchedule && mode === 'open')) return types;
     if (perDateLists) return types;
     if (activeDateIds.length === 1) return tiersForDate(types, activeDateIds[0]);
     // Several dates, no date-scoped tier: unchanged. No date yet: hide date-scoped tiers.
     return activeDateIds.length === 0 ? types.filter((ticket) => !ticket.event_date_id) : types;
-  }, [types, showSchedule, mode, perDateLists, activeDateIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [types, showSchedule, mode, perDateLists, soleUpcomingDate?.id, activeDateIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const priceOf = (ticketId: string) => Number(types.find((ticket) => ticket.id === ticketId)?.price || 0);
   const selections = useMemo(
@@ -419,14 +443,16 @@ export default function EventTicketPanel({
     }
     const chosen = mode === 'date'
       ? dates.find((row) => dateIso(row) === day)
-      : dates.find((row) => row.id === selectedDateId) || dates[0];
+      : dates.find((row) => row.id === selectedDateId) || soleUpcomingDate || dates[0];
     navigate('/checkout', {
       state: {
         tickets: Object.fromEntries(selections.map((item) => [item.ticket_type_id, item.quantity])),
         totals: { subtotal, processingFee: 0, total },
         currency: event.currency,
         eventId: event.id,
-        eventDateId: (mode === 'date' ? dateId || chosen?.id : selectedDateId || chosen?.id) || null,
+        eventDateId: (mode === 'date'
+          ? dateId || chosen?.id
+          : tierScopedDateId(selections, types) || selectedDateId || soleUpcomingDate?.id || chosen?.id) || null,
         ...(mode === 'date' ? { isPermanent: true, visitDate: day, addonTotal: 0 } : {}),
       },
     });
@@ -439,8 +465,8 @@ export default function EventTicketPanel({
 
   const dateChip = mode === 'date'
     ? formatCalendarDate(day, { weekday: 'short', day: 'numeric', month: 'short' }, TZ)
-    : dates[0]
-      ? formatCalendarDate(dates[0].date, { weekday: 'short', day: 'numeric', month: 'short' }, TZ)
+    : (soleUpcomingDate || dates[0])
+      ? formatCalendarDate((soleUpcomingDate || dates[0])!.date, { weekday: 'short', day: 'numeric', month: 'short' }, TZ)
       : '';
 
   const cartLine = `${count} billet${count > 1 ? 's' : ''} × ${nDates} ${slotWord}${nDates > 1 ? 's' : ''} = ${orderCount} billets`;

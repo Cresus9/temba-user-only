@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
     }
 
     // ── Call the idempotent finalization RPC ──────────────────────────────
-    const { error: rpcErr } = await supabase.rpc("admin_finalize_payment", {
+    const { data: rpcData, error: rpcErr } = await supabase.rpc("admin_finalize_payment", {
       p_payment_id: payment_id,
     });
 
@@ -133,6 +133,21 @@ Deno.serve(async (req) => {
       console.error("[finalize-order] RPC error:", rpcErr);
       // Return 5xx so QStash retries
       return json({ error: rpcErr.message }, 500);
+    }
+
+    // admin_finalize_payment returns jsonb { success, error?, ... }. It catches its
+    // own exceptions (e.g. a ticket whose tier is tied to another date) and returns
+    // { success: false, error } WITHOUT a PostgREST error. Treat that as a failure:
+    // do not mark the payment finalized, and return 5xx so QStash retries.
+    // Already-finalized payments never reach here (order COMPLETED -> early return
+    // above), and a repeated successful call returns success: true.
+    const rpcResult = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as
+      | { success?: boolean; error?: string }
+      | null;
+    if (rpcResult && rpcResult.success === false) {
+      const reason = rpcResult.error || "admin_finalize_payment returned success=false";
+      console.error("[finalize-order] admin_finalize_payment failed:", payment_id, reason);
+      return json({ error: reason, payment_id }, 500);
     }
 
     if (payment.order_id) {
