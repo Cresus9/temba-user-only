@@ -12,6 +12,7 @@ export default function FlyerFrame({
   eager = false,
   className = '',
   sizes = '(min-width: 1440px) 290px, (min-width: 1280px) 262px, 200px',
+  fit = 'contain',
 }: {
   src?: string | null;
   alt: string;
@@ -21,6 +22,8 @@ export default function FlyerFrame({
   className?: string;
   /** Rendered width hint for the browser to pick a resized flyer. */
   sizes?: string;
+  /** `cover` fills the frame edge to edge (rail cards); `contain` keeps the whole flyer over a blurred backdrop. */
+  fit?: 'contain' | 'cover';
 }) {
   const [broken, setBroken] = useState(false);
   // Resized copies first; if one fails, go back to the original file.
@@ -35,6 +38,7 @@ export default function FlyerFrame({
     <div className={`relative w-full min-w-0 overflow-hidden rounded-[10px] bg-[#1B1D33] ${ratioClass} ${className}`}>
       {show ? (
         <>
+          {fit === 'contain' && (
           <img
             src={backdrop}
             alt=""
@@ -45,6 +49,7 @@ export default function FlyerFrame({
             onError={() => setUseOriginal(true)}
             className={`absolute -inset-[14%] h-[128%] w-[128%] object-cover blur-[18px] brightness-[.72] saturate-[1.15] ${past ? 'grayscale' : ''}`}
           />
+          )}
           <img
             src={src || ''}
             srcSet={srcSet}
@@ -54,7 +59,7 @@ export default function FlyerFrame({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => (srcSet ? setUseOriginal(true) : setBroken(true))}
-            className={`absolute inset-0 h-full w-full object-contain ${past ? 'grayscale brightness-95' : ''}`}
+            className={`absolute inset-0 h-full w-full ${fit === 'cover' ? 'object-cover' : 'object-contain'} ${past ? 'grayscale brightness-95' : ''}`}
           />
         </>
       ) : (

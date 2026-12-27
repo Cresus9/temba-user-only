@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { Event } from '../../types/event';
 import { eventPublicPath } from '../../utils/eventPath';
-import { eventBadges, placeLabel, whenLabel, type EventBadge, type ScheduleSpan, spanFor } from '../../utils/eventDisplay';
+import { cardWhenLabel, eventBadges, placeLabel, whenLabel, type EventBadge, type ScheduleSpan, spanFor } from '../../utils/eventDisplay';
 import { ATTRACTION_TYPE_LABELS } from '../../services/permanentVenueService';
 import FlyerFrame from './FlyerFrame';
 import PromoExtras from './PromoExtras';
@@ -68,6 +68,10 @@ export default function DisplayCard({
   }
 
   const attraction = variant === 'attraction';
+  const live = badges.some((badge) => badge.kind === 'live');
+  // Running cards say it once, in the green line under the poster; the poster keeps at most the "N dates" badge.
+  const posterBadges = badges.filter((badge) => badge.kind !== 'live');
+  const cardWhen = attraction ? '' : cardWhenLabel(event, schedule);
   const typeLabel = event.attraction_type ? ATTRACTION_TYPE_LABELS[event.attraction_type] : '';
 
   return (
@@ -84,18 +88,19 @@ export default function DisplayCard({
           src={event.image_url}
           alt={event.title}
           ratio={attraction ? '2/1' : '4/5'}
+          fit={attraction ? 'contain' : 'cover'}
           eager={eager}
           past={badges.some((badge) => badge.kind === 'past')}
         />
-        {badges.length > 0 && (
+        {(posterBadges.length > 0 || (attraction && typeLabel)) && (
           <div className="absolute left-2 top-2 flex flex-wrap gap-1.5">
-            {badges.map((badge) => <Badge key={badge.kind} badge={badge} />)}
+            {posterBadges.map((badge) => <Badge key={badge.kind} badge={badge} />)}
             {attraction && typeLabel ? <Badge badge={{ kind: 'permanent', label: typeLabel }} /> : null}
           </div>
         )}
       </div>
-      <p className={`mt-3 truncate text-[13px] font-semibold ${badges.some((b) => b.kind === 'live') ? 'text-[#0B7A52]' : 'text-brand'}`}>
-        {attraction ? tx(`${typeLabel || 'Lieu'} · ouvert tous les jours`) : tx(when)}
+      <p className={`mt-3 text-[13px] font-semibold ${live ? 'text-[#0B7A52]' : 'truncate text-brand'}`}>
+        {attraction ? tx(`${typeLabel || 'Lieu'} · ouvert tous les jours`) : tx(cardWhen)}
       </p>
       <p className="mt-1 line-clamp-2 font-display text-[16.5px] font-bold leading-snug tracking-[-0.015em]">{event.title}</p>
       <p className="mt-1 truncate text-[13.5px] text-ink-3">{tx(place)}</p>
