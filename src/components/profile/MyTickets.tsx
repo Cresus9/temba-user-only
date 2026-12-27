@@ -1,3 +1,4 @@
+import { dateLocale } from '../../i18n/locale';
 import React, { useState, useEffect } from 'react';
 import { Download, Calendar, MapPin, Clock, Loader, Ticket, CheckCircle, Eye, Send, ChevronLeft, ChevronRight } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
@@ -15,6 +16,7 @@ import FullscreenBackdrop from '../account/FullscreenBackdrop';
 import { ticketSeances, type TicketSeance } from '../../services/cinemaService';
 import { withAppAuthRetry } from '../../lib/sessionAuth';
 import { friendlyAuthMessage, isSessionExpiredError } from '../../lib/sessionLifecycle';
+import { useTx } from '../../context/TranslationContext';
 
 interface MyTicket {
   id: string;
@@ -46,6 +48,7 @@ interface MyTicket {
 }
 
 export default function MyTickets() {
+  const tx = useTx();
   const [tickets, setTickets] = useState<MyTicket[]>([]);
   /** Cinema tickets: séance by event_date_id. */
   const [seances, setSeances] = useState<Map<string, TicketSeance>>(new Map());
@@ -271,10 +274,10 @@ export default function MyTickets() {
         URL.revokeObjectURL(url);
       }
       
-      toast.success('Billet téléchargé avec succès');
+      toast.success(tx('Billet téléchargé avec succès'));
     } catch (error) {
       console.error('Error downloading ticket:', error);
-      toast.error(error instanceof Error ? error.message : 'Erreur lors du téléchargement du billet');
+      toast.error(tx((error instanceof Error ? error.message : '') || 'Erreur lors du téléchargement du billet'));
     } finally {
       setDownloadingTicket(null);
     }
@@ -309,10 +312,10 @@ export default function MyTickets() {
         <div className="grid place-items-center w-16 h-16 rounded-full bg-cream-deep mx-auto mb-4">
           <Ticket className="h-7 w-7 text-ink-mute" />
         </div>
-        <p className="eyebrow !mb-1">Aucun billet</p>
-        <h3 className="text-ink mb-2">Pas encore de billets actifs</h3>
+        <p className="eyebrow !mb-1">{tx("Aucun billet")}</p>
+        <h3 className="text-ink mb-2">{tx("Pas encore de billets actifs")}</h3>
         <p className="text-[13px] text-ink-mute max-w-sm mx-auto leading-relaxed">
-          Vous n'avez actuellement aucun billet valide, non scanné et non transféré.
+          {tx("Vous n'avez actuellement aucun billet valide, non scanné et non transféré.")}
         </p>
       </div>
     );
@@ -331,17 +334,17 @@ export default function MyTickets() {
       {/* Header */}
       <div className="flex items-start justify-between gap-3 pb-4 border-b border-line">
         <div className="min-w-0">
-          <p className="eyebrow !mb-1">Mes billets</p>
+          <p className="eyebrow !mb-1">{tx("Mes billets")}</p>
           <h2
             className="!text-[20px] md:!text-[22px] !leading-[1.15] text-ink font-bold tracking-tight !mb-0"
             style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
           >
-            {upcomingTickets.length} à venir · {pastTickets.length} passés
+            {tx(`${upcomingTickets.length} à venir · ${pastTickets.length} passés`)}
           </h2>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={() => { setTicketWhen('upcoming'); setCurrentPage(0); }} className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${ticketWhen === 'upcoming' ? 'bg-ink text-white' : 'border border-line'}`}>À venir</button>
-          <button type="button" onClick={() => { setTicketWhen('past'); setCurrentPage(0); }} className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${ticketWhen === 'past' ? 'bg-ink text-white' : 'border border-line'}`}>Passés</button>
+          <button type="button" onClick={() => { setTicketWhen('upcoming'); setCurrentPage(0); }} className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${ticketWhen === 'upcoming' ? 'bg-ink text-white' : 'border border-line'}`}>{tx("À venir")}</button>
+          <button type="button" onClick={() => { setTicketWhen('past'); setCurrentPage(0); }} className={`h-9 rounded-lg px-3 text-[13px] font-semibold ${ticketWhen === 'past' ? 'bg-ink text-white' : 'border border-line'}`}>{tx("Passés")}</button>
         </div>
       </div>
 
@@ -386,7 +389,7 @@ export default function MyTickets() {
                       className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-mute tabular-nums mb-1"
                       style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                     >
-                      TKT · {tktCode}
+                      {tx("TKT ·")} {tktCode}
                     </p>
 
                     {/* Title row */}
@@ -396,7 +399,7 @@ export default function MyTickets() {
                       </h3>
                       {isFreeTicket && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-[0.08em] bg-green-50 text-green-700 ring-1 ring-green-200 flex-shrink-0">
-                          Invitation
+                          {tx("Invitation")}
                         </span>
                       )}
                     </div>
@@ -405,13 +408,13 @@ export default function MyTickets() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-ink-mute">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="h-3 w-3 text-brand" />
-                        {(() => { const [y,m,d] = ticket.event.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); })()}
+                        {(() => { const [y,m,d] = ticket.event.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' }); })()}
                       </span>
                       <span aria-hidden className="text-line">·</span>
                       <span className="inline-flex items-center gap-1.5 tabular-nums">
                         <Clock className="h-3 w-3" />
                         {seances.get(ticket.event_date_id || '')
-                          ? `Séance ${seances.get(ticket.event_date_id || '')?.hours}`
+                          ? tx(`Séance ${seances.get(ticket.event_date_id || '')?.hours}`)
                           : ticket.event.time}
                       </span>
                       <span aria-hidden className="text-line">·</span>
@@ -428,11 +431,11 @@ export default function MyTickets() {
                           className="text-[15px] font-bold text-ink tabular-nums tracking-tight"
                           style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
                         >
-                          {ticket.ticket_type.price <= 0 ? 'Invitation' : formatCurrency(ticket.ticket_type.price, ticket.event.currency)}
+                          {ticket.ticket_type.price <= 0 ? tx('Invitation') : formatCurrency(ticket.ticket_type.price, ticket.event.currency)}
                         </p>
                       </div>
                       <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-[0.08em] ${isUpcomingTicket(ticket) ? 'bg-green-50 text-green-700 ring-1 ring-green-200' : 'bg-surf text-ink-3'}`}>
-                        {isUpcomingTicket(ticket) ? 'Valide' : 'Événement terminé'}
+                        {tx(isUpcomingTicket(ticket) ? 'Valide' : 'Événement terminé')}
                       </span>
                     </div>
                   </div>
@@ -450,7 +453,7 @@ export default function MyTickets() {
                     className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-3 border border-line bg-paper text-ink rounded-lg text-[12px] font-semibold hover:border-brand/40 hover:text-brand transition-colors"
                   >
                     <Eye className="h-3.5 w-3.5" />
-                    Voir les détails
+                    {tx("Voir les détails")}
                   </button>
                   <button
                     onClick={(e) => {
@@ -463,12 +466,12 @@ export default function MyTickets() {
                     {downloadingTicket === ticket.id ? (
                       <>
                         <Loader className="h-3.5 w-3.5 animate-spin" />
-                        Téléchargement…
+                        {tx("Téléchargement…")}
                       </>
                     ) : (
                       <>
                         <Download className="h-3.5 w-3.5" />
-                        Télécharger
+                        {tx("Télécharger")}
                       </>
                     )}
                   </button>
@@ -486,7 +489,7 @@ export default function MyTickets() {
             onClick={() => setCurrentPage(prev => Math.max(0, prev - 1))}
             disabled={currentPage === 0}
             className="grid place-items-center w-10 h-10 rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            aria-label="Page précédente"
+            aria-label={tx("Page précédente")}
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -495,11 +498,11 @@ export default function MyTickets() {
             className="text-[12px] tabular-nums text-ink-mute"
             style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
           >
-            Page <span className="font-bold text-ink">{currentPage + 1}</span> /{' '}
+            {tx("Page")} <span className="font-bold text-ink">{currentPage + 1}</span> /{' '}
             <span className="font-bold text-ink">{totalPages}</span>
             <span className="hidden sm:inline">
               {' '}
-              · <span className="text-ink-mute/85">{visibleTickets.length} sur {tickets.length}</span>
+              · <span className="text-ink-mute/85">{visibleTickets.length} {tx("sur")} {tickets.length}</span>
             </span>
           </div>
 
@@ -507,7 +510,7 @@ export default function MyTickets() {
             onClick={() => setCurrentPage(prev => Math.min(totalPages - 1, prev + 1))}
             disabled={currentPage >= totalPages - 1}
             className="grid place-items-center w-10 h-10 rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            aria-label="Page suivante"
+            aria-label={tx("Page suivante")}
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -538,24 +541,24 @@ export default function MyTickets() {
               {/* Header */}
               <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-3.5 bg-cream border-b border-line">
                 <div className="flex items-center gap-2 min-w-0">
-                  <p className="eyebrow !mb-0">Détails du billet</p>
+                  <p className="eyebrow !mb-0">{tx("Détails du billet")}</p>
                   <span aria-hidden className="w-px h-3 bg-line" />
                   <span
                     className="text-[10px] font-bold uppercase tracking-[0.16em] text-ink-mute tabular-nums"
                     style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                   >
-                    TKT · {tktCode}
+                    {tx("TKT ·")} {tktCode}
                   </span>
                   {isFreeTicket && (
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-[0.08em] bg-green-50 text-green-700 ring-1 ring-green-200">
-                      Invitation
+                      {tx("Invitation")}
                     </span>
                   )}
                 </div>
                 <button
                   onClick={() => setSelectedTicket(null)}
                   className="grid place-items-center w-8 h-8 rounded-lg hover:bg-paper border border-transparent hover:border-line text-ink-mute hover:text-ink transition-colors flex-shrink-0"
-                  aria-label="Fermer"
+                  aria-label={tx("Fermer")}
                 >
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -573,7 +576,7 @@ export default function MyTickets() {
                       eventTime={selectedTicket.event.time}
                       seance={seances.get(selectedTicket.event_date_id || '') || null}
                       venue={selectedTicket.event.location}
-                      holder={profile?.name || user?.email?.split('@')[0] || 'Détenteur'}
+                      holder={profile?.name || user?.email?.split('@')[0] || tx('Détenteur')}
                       categoryName={selectedTicket.ticket_type.name}
                       price={selectedTicket.ticket_type.price}
                       qrValue={ticketQrPayload(selectedTicket.id)}
@@ -590,7 +593,7 @@ export default function MyTickets() {
                     onClick={() => setSelectedTicket(null)}
                     className="inline-flex items-center justify-center h-10 px-5 border border-line bg-paper text-ink rounded-lg text-[13px] font-medium hover:border-brand/40 hover:bg-cream transition-colors"
                   >
-                    Fermer
+                    {tx("Fermer")}
                   </button>
 
                   {canTransfer && (
@@ -607,7 +610,7 @@ export default function MyTickets() {
                       className="inline-flex items-center justify-center gap-1.5 h-10 px-5 border border-line bg-paper text-ink rounded-lg text-[13px] font-bold hover:border-accent hover:bg-accent/10 transition-colors"
                     >
                       <Send className="h-3.5 w-3.5" />
-                      Transférer
+                      {tx("Transférer")}
                     </button>
                   )}
 
@@ -616,7 +619,7 @@ export default function MyTickets() {
                       <svg className="h-3.5 w-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
                       </svg>
-                      Transfert non autorisé pour les billets gratuits
+                      {tx("Transfert non autorisé pour les billets gratuits")}
                     </span>
                   )}
 
@@ -628,12 +631,12 @@ export default function MyTickets() {
                     {downloadingTicket === selectedTicket.id ? (
                       <>
                         <Loader className="h-3.5 w-3.5 animate-spin" />
-                        Téléchargement…
+                        {tx("Téléchargement…")}
                       </>
                     ) : (
                       <>
                         <Download className="h-3.5 w-3.5" />
-                        Télécharger le billet
+                        {tx("Télécharger le billet")}
                       </>
                     )}
                   </button>
@@ -655,7 +658,7 @@ export default function MyTickets() {
             fetchMyTickets();
             setTransferTicket(null);
             setSelectedTicket(null);
-            toast.success('Billet transféré avec succès!');
+            toast.success(tx('Billet transféré avec succès!'));
           }}
         />
       )}

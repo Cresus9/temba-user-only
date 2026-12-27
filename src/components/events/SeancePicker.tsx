@@ -9,6 +9,7 @@ import {
   slotDay,
   type ScheduleSlot,
 } from '../../utils/seanceSchedule';
+import { useTx } from '../../context/TranslationContext';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -50,6 +51,7 @@ export default function SeancePicker({
   /** Per-date tiers: the date buttons alone select/unselect, so no Retirer rows or shared-quantity note. */
   hideChosenList?: boolean;
 }) {
+  const tx = useTx();
   const groups = groupSlotsByDay(dates);
   const selected = dates.filter((row) => selectedIds.includes(row.id));
   const daySlots = groups.find((group) => group.day === activeDay)?.slots ?? groups[0]?.slots ?? [];
@@ -67,7 +69,7 @@ export default function SeancePicker({
         <p className="text-[13px] font-semibold text-ink-2">{heading}</p>
         {!readOnly && selectedIds.length > 0 ? (
           <p className="text-[12.5px] font-semibold text-brand">
-            {selectedIds.length} séance{selectedIds.length > 1 ? 's' : ''} choisie{selectedIds.length > 1 ? 's' : ''}
+            {tx(`${selectedIds.length} séance${selectedIds.length > 1 ? 's' : ''} choisie${selectedIds.length > 1 ? 's' : ''}`)}
           </p>
         ) : null}
       </div>
@@ -76,7 +78,7 @@ export default function SeancePicker({
         <>
           <div
             role="tablist"
-            aria-label="Jours de séance"
+            aria-label={tx("Jours de séance")}
             className="mt-2 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {groups.map(({ day, slots }) => {
@@ -95,14 +97,14 @@ export default function SeancePicker({
                   }`}
                 >
                   <span className={`text-[11.5px] font-medium ${active ? 'text-white/80' : 'text-ink-3'}`}>
-                    {day === today ? 'Auj.' : weekdayShort(day)}
+                    {tx(day === today ? 'Auj.' : weekdayShort(day))}
                   </span>
                   <span className="font-mono text-[19px] font-semibold leading-tight">{dayNumber(day)}</span>
                   <span className={`text-[11px] ${active ? 'text-white/80' : 'text-ink-3'}`}>{monthShort(day)}</span>
                   {marked ? (
                     <span
                       className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-brand'}`}
-                      aria-label="Séance choisie ce jour"
+                      aria-label={tx("Séance choisie ce jour")}
                     />
                   ) : null}
                 </button>
@@ -134,7 +136,7 @@ export default function SeancePicker({
                     ) : null}
                     {formatShowtime(row.start_time)}
                   </span>
-                  {isSlotSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">Complet</span> : null}
+                  {isSlotSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">{tx("Complet")}</span> : null}
                 </button>
               );
             })}
@@ -166,7 +168,7 @@ export default function SeancePicker({
                   {dayLabel(slotDay(row))}
                 </span>
                 {time ? <span className={`mt-0.5 block text-[11px] font-medium ${on ? 'text-white/80' : 'text-ink-3'}`}>{time}</span> : null}
-                {isSlotSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">Complet</span> : null}
+                {isSlotSoldOut(row) ? <span className="mt-0.5 block text-[11px] font-medium">{tx("Complet")}</span> : null}
               </button>
             );
           })}
@@ -187,7 +189,7 @@ export default function SeancePicker({
                   {row.start_time ? ` · ${formatShowtime(row.start_time)}` : ''}
                 </span>
                 <span className="inline-flex items-center gap-1 text-ink-3">
-                  Retirer <X size={12} />
+                  {tx("Retirer")} <X size={12} />
                 </span>
               </button>
             </li>
@@ -196,12 +198,12 @@ export default function SeancePicker({
       ) : null}
 
       {!readOnly && !hideChosenList && multi && selectedIds.length > 1 ? (
-        <p className="mt-2 text-[12.5px] text-ink-3">Les quantités choisies s’appliquent à chaque séance.</p>
+        <p className="mt-2 text-[12.5px] text-ink-3">{tx("Les quantités choisies s’appliquent à chaque séance.")}</p>
       ) : null}
       {readOnly ? (
-        <p className="mt-2 text-[12.5px] text-ink-3">{readOnlyNote || 'Horaires à titre indicatif.'}</p>
+        <p className="mt-2 text-[12.5px] text-ink-3">{tx(readOnlyNote || 'Horaires à titre indicatif.')}</p>
       ) : grouped && multi ? (
-        <p className="mt-2 text-[12.5px] text-ink-3">Choisissez un jour, puis une ou plusieurs heures. Vous pouvez aussi changer de jour.</p>
+        <p className="mt-2 text-[12.5px] text-ink-3">{tx("Choisissez un jour, puis une ou plusieurs heures. Vous pouvez aussi changer de jour.")}</p>
       ) : null}
     </div>
   );

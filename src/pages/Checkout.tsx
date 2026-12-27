@@ -95,6 +95,7 @@ function RecordStartedCheckout({
 }
 
 export default function Checkout() {
+  const tx = useTx();
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -243,9 +244,9 @@ export default function Checkout() {
       <div className="flex gap-3">
         {event?.image_url ? <img src={event.image_url} alt="" className="h-[90px] w-[72px] rounded-[8px] object-contain bg-[#1B1D33]" /> : null}
         <div className="min-w-0">
-          <p className="font-display text-[16px] font-bold leading-snug">{event?.title || 'Votre commande'}</p>
+          <p className="font-display text-[16px] font-bold leading-snug">{event?.title || tx('Votre commande')}</p>
           {allocations ? (
-            <p className="mt-1 text-[13px] text-ink-2">{allocationDateIds.length} dates</p>
+            <p className="mt-1 text-[13px] text-ink-2">{tx(`${allocationDateIds.length} dates`)}</p>
           ) : (
           <p className="mt-1 text-[13px] text-ink-2">
             {recapDate ? formatCalendarDate(recapDate, { weekday: 'short', day: 'numeric', month: 'short' }, 'Africa/Ouagadougou') : ''}
@@ -254,10 +255,10 @@ export default function Checkout() {
           )}
           {!allocations && seance ? (
             <p className="mt-0.5 text-[13px] font-semibold text-ink" data-testid="checkout-seance">
-              Séance {seance.hours}{seance.extras ? ` · ${seance.extras}` : ''}
+              {tx(`Séance ${seance.hours}`)}{seance.extras ? ` · ${seance.extras}` : ''}
             </p>
           ) : null}
-          {!allocations && formatEventTime(recapTime) ? <p className="text-[12px] text-ink-3">Heure de Ouagadougou</p> : null}
+          {!allocations && formatEventTime(recapTime) ? <p className="text-[12px] text-ink-3">{tx("Heure de Ouagadougou")}</p> : null}
           <p className="mt-1 text-[13px] text-ink-3">{place.label}</p>
         </div>
       </div>
@@ -280,7 +281,7 @@ export default function Checkout() {
                   const type = priceById.get(line.ticket_type_id);
                   return (
                     <p key={`${group.id}-${line.ticket_type_id}`} className="mt-0.5 flex justify-between gap-3 text-[13px] text-ink-2">
-                      <span>{line.quantity} × {type?.name || 'Billet'}</span>
+                      <span>{line.quantity} {tx("×")} {tx(type?.name || 'Billet')}</span>
                       <span className="tabular-nums">{formatCheckoutPrice((type?.price || 0) * line.quantity, state.currency)}</span>
                     </p>
                   );
@@ -288,28 +289,28 @@ export default function Checkout() {
               </div>
             );
           })}
-          {formatEventTime(dateRows[allocationDateIds[0]]?.start_time) ? <p className="pt-1 text-[12px] text-ink-3">Heures de Ouagadougou</p> : null}
+          {formatEventTime(dateRows[allocationDateIds[0]]?.start_time) ? <p className="pt-1 text-[12px] text-ink-3">{tx("Heures de Ouagadougou")}</p> : null}
         </div>
       ) : (
       <div className="mt-3 space-y-1 border-t border-line pt-3 text-[14px]">
         {lines.map((line) => (
           <p key={line.id} className="flex justify-between gap-3">
-            <span>{line.qty} × {line.name}</span>
+            <span>{line.qty} {tx("×")} {line.name}</span>
             <span className="tabular-nums">{formatCheckoutPrice(line.price * line.qty, state.currency)}</span>
           </p>
         ))}
       </div>
       )}
       <div className="mt-3 flex items-center justify-between border-t border-line pt-3 font-display text-[20px] font-bold">
-        <span>Total</span>
+        <span>{tx("Total")}</span>
         <span className="tabular-nums">{formatCheckoutPrice(asideTotal, state.currency)}</span>
       </div>
       <Link to={state?.eventId ? eventPublicPath({ id: state.eventId, slug: state.eventSlug }) : '/events'} className="mt-3 inline-flex text-[14px] font-semibold text-brand">
-        Modifier mes billets
+        {tx("Modifier mes billets")}
       </Link>
       <p className="mt-3 flex items-start gap-2 text-[13px] text-ink-3">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        Un souci au paiement ? WhatsApp +226 74 75 08 15, 7j/7.
+        {tx("Un souci au paiement ? WhatsApp +226 74 75 08 15, 7j/7.")}
       </p>
     </div>
   );
@@ -331,7 +332,7 @@ export default function Checkout() {
         tickets={state.tickets}
         totalAmount={state.totals.total}
       />
-      <PageSEO title="Paiement" description="Finalisez votre achat de billets sur Temba." robots="noindex, nofollow" />
+      <PageSEO title={tx("Paiement")} description="Finalisez votre achat de billets sur Temba." robots="noindex, nofollow" />
       <CheckoutChrome current={2} backTo={state?.eventId ? eventPublicPath({ id: state.eventId, slug: state.eventSlug }) : '/events'} />
 
       <section className="bg-[#F4F5FA]">
@@ -346,14 +347,14 @@ export default function Checkout() {
               <Film className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
               <div className="min-w-0 text-[14px] leading-snug">
                 <p className="font-semibold text-ink">
-                  Séance{recapDate ? ` du ${formatCalendarDate(recapDate, { weekday: 'short', day: 'numeric', month: 'short' }, 'Africa/Ouagadougou')}` : ''} · {seance.hours}
+                  {recapDate ? tx(`Séance du ${formatCalendarDate(recapDate, { weekday: 'short', day: 'numeric', month: 'short' }, 'Africa/Ouagadougou')}`) : tx('Séance')} · {seance.hours}
                 </p>
                 {seance.extras ? <p className="break-words text-[13px] text-ink-2">{seance.extras}</p> : null}
               </div>
             </div>
           ) : null}
           <details className="rounded-2xl border border-line bg-white p-3.5 md:p-4 lg:hidden">
-            <summary className="cursor-pointer font-semibold">Votre commande · {formatCheckoutPrice(asideTotal, state.currency)}</summary>
+            <summary className="cursor-pointer font-semibold">{tx("Votre commande ·")} {formatCheckoutPrice(asideTotal, state.currency)}</summary>
             <div className="mt-3">{summary}</div>
           </details>
           <Link
@@ -361,9 +362,9 @@ export default function Checkout() {
             className="hidden md:inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-3 hover:text-ink"
           >
             <ArrowLeft className="h-4 w-4" />
-            Retour aux billets
+            {tx("Retour aux billets")}
           </Link>
-          <h1 className="hidden font-display text-[32px] font-bold tracking-tight md:block">Paiement</h1>
+          <h1 className="hidden font-display text-[32px] font-bold tracking-tight md:block">{tx("Paiement")}</h1>
           <SessionExpiredBanner guestCheckout />
 
           {/* ── Extras section ──
@@ -374,7 +375,7 @@ export default function Checkout() {
             (state as any).addonTotal > 0 && (
               <div className="px-4 py-3 bg-brand/8 rounded-xl border border-brand/20 flex items-center justify-between">
                 <p className="text-[13px] font-semibold text-brand">
-                  Options &amp; repas inclus
+                  {tx("Options & repas inclus")}
                 </p>
                 <p className="text-[14px] font-extrabold text-brand tabular-nums" style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}>
                   +{formatCheckoutPrice((state as any).addonTotal, state.currency)}
@@ -471,6 +472,7 @@ function AddonSelectorWrapper({
 import { getMenuForEvent } from '../services/foodMenuService';
 import { fetchEffectivePrices } from '../services/effectivePriceService';
 import { priceFor } from '../utils/effectivePrice';
+import { useTx } from '../context/TranslationContext';
 
 function FoodMenuSelectorWrapper({
   eventId,

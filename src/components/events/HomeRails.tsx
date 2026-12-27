@@ -29,6 +29,7 @@ import {
   runsOnDay,
   secondConcertCity,
 } from '../../utils/homeFeed';
+import { useTx } from '../../context/TranslationContext';
 
 function matchesCity(event: Event, city: string) {
   if (!city || city === 'Toutes les villes') return true;
@@ -63,6 +64,7 @@ export default function HomeRails({
   kinds: Map<string, CategoryKind>;
   filters: QuickFilterState;
 }) {
+  const tx = useTx();
   const ouagaToday = calendarDayInZone();
   const now = new Date();
   // The day strip follows the selected city's calendar: New York when the visitor picked New York.
@@ -139,10 +141,10 @@ export default function HomeRails({
         <section className="px-5 pt-10 md:pt-12 min-[1280px]:px-16 min-[1440px]:px-20">
           <div className="mb-4 flex items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] md:text-[26px]">Cette semaine</h2>
-              <p className="mt-1 text-[13px] text-ink-3 md:text-[14.5px]">Les dates des sept prochains jours, jour par jour.</p>
+              <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] md:text-[26px]">{tx("Cette semaine")}</h2>
+              <p className="mt-1 text-[13px] text-ink-3 md:text-[14.5px]">{tx("Les dates des sept prochains jours, jour par jour.")}</p>
             </div>
-            <Link to="/events?date=week" className="text-[13.5px] font-semibold text-brand md:text-[14.5px]">Agenda</Link>
+            <Link to="/events?date=week" className="text-[13.5px] font-semibold text-brand md:text-[14.5px]">{tx("Agenda")}</Link>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {days.map((day) => {
@@ -156,15 +158,15 @@ export default function HomeRails({
                     on ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink'
                   }`}
                 >
-                  <span className={`text-[11px] font-semibold uppercase tracking-wide ${on ? 'text-white/80' : 'text-ink-3'}`}>{day.label}</span>
+                  <span className={`text-[11px] font-semibold uppercase tracking-wide ${on ? 'text-white/80' : 'text-ink-3'}`}>{tx(day.label)}</span>
                   <span className="mt-0.5 font-display text-[20px] font-bold leading-none tabular-nums">{day.date}</span>
-                  <span className={`mt-1 text-[10px] ${on ? 'text-white/80' : 'text-ink-3'}`}>{dayCounts[day.key] || 0} év.</span>
+                  <span className={`mt-1 text-[10px] ${on ? 'text-white/80' : 'text-ink-3'}`}>{dayCounts[day.key] || 0} {tx("év.")}</span>
                 </button>
               );
             })}
           </div>
           {dayEvents.length === 0 ? (
-            <p className="mt-4 text-[15px] text-ink-2">Rien de programmé ce jour-là.</p>
+            <p className="mt-4 text-[15px] text-ink-2">{tx("Rien de programmé ce jour-là.")}</p>
           ) : (
             <div className="mt-4 flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {dayEvents.slice(0, 8).map((event, index) => (
@@ -177,11 +179,11 @@ export default function HomeRails({
 
       <EventRail
         title={weekendLabel}
-        subtitle={`${formatCalendarDate(weekend.start, { weekday: 'short', day: 'numeric', month: 'short' })} et ${formatCalendarDate(weekend.end, { weekday: 'short', day: 'numeric', month: 'short' })} · ${weekendEvents.length} événement${weekendEvents.length > 1 ? 's' : ''}`}
+        subtitle={tx(`${formatCalendarDate(weekend.start, { weekday: 'short', day: 'numeric', month: 'short' })} ${tx('et')} ${formatCalendarDate(weekend.end, { weekday: 'short', day: 'numeric', month: 'short' })} · ${tx(`${weekendEvents.length} événement${weekendEvents.length > 1 ? 's' : ''}`)}`)}
         href="/events?date=weekend"
-        linkLabel="Tout le week-end"
+        linkLabel={tx("Tout le week-end")}
         count={weekendEvents.length}
-        empty={<p className="text-[15px] text-ink-2">Rien {emptyTime} à {filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}.</p>}
+        empty={<p className="text-[15px] text-ink-2">{tx(`Rien ${emptyTime} à ${filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}.`)}</p>}
       >
         {weekendEvents.map((event, index) => (
           <DisplayCard key={event.id} event={event} span={spanOf(event)} eager={index < 4} />
@@ -189,11 +191,11 @@ export default function HomeRails({
       </EventRail>
 
       <EventRail
-        title="Concerts à venir"
-        subtitle={concerts.length ? `${concerts.length} concert${concerts.length > 1 ? 's' : ''}` : 'Les prochains concerts'}
+        title={tx("Concerts à venir")}
+        subtitle={concerts.length ? tx(`${concerts.length} concert${concerts.length > 1 ? 's' : ''}`) : tx('Les prochains concerts')}
         href="/events?category=concerts"
         count={ready ? concerts.length : 0}
-        empty={ready ? <p className="text-[15px] text-ink-2">Aucun concert à venir{filters.city === 'Toutes les villes' ? '' : ` à ${filters.city}`}.</p> : <p className="text-[15px] text-ink-2">Chargement des concerts…</p>}
+        empty={ready ? <p className="text-[15px] text-ink-2">{tx(`Aucun concert à venir${filters.city === 'Toutes les villes' ? '' : ` à ${filters.city}`}.`)}</p> : <p className="text-[15px] text-ink-2">{tx("Chargement des concerts…")}</p>}
       >
         {concerts.map((event, index) => (
           <DisplayCard key={event.id} event={event} span={spanOf(event)} width={236} eager={index < 4} />
@@ -203,7 +205,7 @@ export default function HomeRails({
       {otherCity && otherConcerts.length > 0 && (
         <EventRail
           title={`Concerts à ${otherCity.name}`}
-          subtitle={`${otherConcerts.length} concert${otherConcerts.length > 1 ? 's' : ''}`}
+          subtitle={tx(`${otherConcerts.length} concert${otherConcerts.length > 1 ? 's' : ''}`)}
           href={`/events?category=concerts&location=${encodeURIComponent(otherCity.name)}`}
           count={otherConcerts.length}
         >
@@ -214,7 +216,7 @@ export default function HomeRails({
       )}
 
       {SHOW_FREE_FROM_ZERO_PRICE && (
-        <EventRail title="Entrée libre" subtitle="Sans billet payant" href="/events?free=1" count={0}>
+        <EventRail title={tx("Entrée libre")} subtitle={tx("Sans billet payant")} href="/events?free=1" count={0}>
           {null}
         </EventRail>
       )}
@@ -223,13 +225,13 @@ export default function HomeRails({
         <div className="min-w-0">
           <div className="mb-4 flex items-end justify-between gap-4">
             <div>
-              <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">Festivals et soirées</h2>
-              <p className="mt-1 text-[14.5px] text-ink-3">Aussi à {filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}</p>
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">{tx("Festivals et soirées")}</h2>
+              <p className="mt-1 text-[14.5px] text-ink-3">{tx(`Aussi à ${filters.city === 'Toutes les villes' ? 'l’affiche' : filters.city}`)}</p>
             </div>
-            <Link to="/events?category=festivals" className="text-[14.5px] font-semibold text-brand">Tout voir</Link>
+            <Link to="/events?category=festivals" className="text-[14.5px] font-semibold text-brand">{tx("Tout voir")}</Link>
           </div>
           {festivals.length === 0 ? (
-            <p className="text-[15px] text-ink-2">Aucun festival à montrer pour ces filtres.</p>
+            <p className="text-[15px] text-ink-2">{tx("Aucun festival à montrer pour ces filtres.")}</p>
           ) : (
             <div className="grid min-w-0 grid-cols-2 gap-4 min-[1100px]:grid-cols-3">
               {festivals.map((event) => <DisplayCard key={event.id} event={event} span={spanOf(event)} variant="grid" />)}
@@ -237,17 +239,17 @@ export default function HomeRails({
           )}
         </div>
         <div className="min-w-0">
-          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">Ailleurs</h2>
-          <p className="mt-1 text-[14.5px] text-ink-3">Le même agenda, dans les autres villes.</p>
+          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">{tx("Ailleurs")}</h2>
+          <p className="mt-1 text-[14.5px] text-ink-3">{tx("Le même agenda, dans les autres villes.")}</p>
           <div className="mt-4 grid gap-4">
             {elsewhere.map((panel) => (
               <div key={panel.key} className="min-w-0 max-w-full rounded-2xl border border-line bg-white px-5 pb-2 pt-5">
                 <div className="mb-2 flex min-w-0 items-end justify-between gap-3">
                   <div>
                     <p className="font-display text-[22px] font-bold">{panel.name}</p>
-                    <p className="text-[13.5px] text-ink-3">{panel.events.length} événement{panel.events.length > 1 ? 's' : ''} à venir</p>
+                    <p className="text-[13.5px] text-ink-3">{tx(`${panel.events.length} événement${panel.events.length > 1 ? 's' : ''} à venir`)}</p>
                   </div>
-                  <Link to={`/events?location=${encodeURIComponent(panel.name)}`} className="text-[14.5px] font-semibold text-brand">Voir</Link>
+                  <Link to={`/events?location=${encodeURIComponent(panel.name)}`} className="text-[14.5px] font-semibold text-brand">{tx("Voir")}</Link>
                 </div>
                 {panel.events.slice(0, 2).map((event) => (
                   <DisplayCard key={event.id} event={event} span={spanOf(event)} variant="compact" />
@@ -260,8 +262,8 @@ export default function HomeRails({
 
       {cinema.length > 0 && (
         <EventRail
-          title="Cinéma"
-          subtitle={`${cinema.length} séance${cinema.length > 1 ? 's' : ''} à venir`}
+          title={tx("Cinéma")}
+          subtitle={tx(`${cinema.length} séance${cinema.length > 1 ? 's' : ''} à venir`)}
           href="/events?category=cinema"
           count={cinema.length}
         >
@@ -273,8 +275,8 @@ export default function HomeRails({
 
       {sports.length > 0 && (
         <EventRail
-          title="Sport"
-          subtitle={`${sports.length} événement${sports.length > 1 ? 's' : ''} à venir`}
+          title={tx("Sport")}
+          subtitle={tx(`${sports.length} événement${sports.length > 1 ? 's' : ''} à venir`)}
           href="/categories/sport"
           count={sports.length}
         >
@@ -286,8 +288,8 @@ export default function HomeRails({
 
       {soonSale.length > 0 && (
         <EventRail
-          title="Bientôt en vente"
-          subtitle="La vente n’est pas encore ouverte. Le prix affiché n’est pas une entrée libre."
+          title={tx("Bientôt en vente")}
+          subtitle={tx("La vente n’est pas encore ouverte. Le prix affiché n’est pas une entrée libre.")}
           href="/events"
           count={soonSale.length}
         >
@@ -298,7 +300,7 @@ export default function HomeRails({
       )}
 
       {fresh.length > 0 && (
-        <EventRail title="Nouveautés" href="/events" count={fresh.length}>
+        <EventRail title={tx("Nouveautés")} href="/events" count={fresh.length}>
           {fresh.map((event, index) => (
             <DisplayCard key={event.id} event={event} span={spanOf(event)} eager={index < 4} />
           ))}
@@ -313,10 +315,10 @@ export default function HomeRails({
         <section className="px-5 pt-12 min-[1280px]:px-16 min-[1440px]:px-20">
           <div className="mb-4 flex min-w-0 items-end justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">Ouvert toute l’année</h2>
-              <p className="mt-1 text-[14.5px] text-ink-3">Parcs et zoos à visiter le jour de votre choix.</p>
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] md:text-[26px]">{tx("Ouvert toute l’année")}</h2>
+              <p className="mt-1 text-[14.5px] text-ink-3">{tx("Parcs et zoos à visiter le jour de votre choix.")}</p>
             </div>
-            <Link to="/attractions" className="text-[14.5px] font-semibold text-brand">Toutes les attractions</Link>
+            <Link to="/attractions" className="text-[14.5px] font-semibold text-brand">{tx("Toutes les attractions")}</Link>
           </div>
           <div className="grid gap-5 md:grid-cols-2">
             {attractions.slice(0, 2).map((event) => (

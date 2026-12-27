@@ -24,6 +24,7 @@ import {
   weekdayShort,
   type Seance,
 } from '../../utils/cinema';
+import { useTx } from '../../context/TranslationContext';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -53,6 +54,7 @@ export default function CinemaTicketPanel({
   seances: Seance[];
   venueLabel?: string;
 }) {
+  const tx = useTx();
   const navigate = useNavigate();
   const today = calendarDayInZone(event.timezone || TZ);
   const nowMs = Date.now();
@@ -180,17 +182,17 @@ export default function CinemaTicketPanel({
     <div className="min-w-0 max-w-full rounded-[20px] border border-line bg-white p-4 text-ink min-[400px]:p-5 shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]" data-testid="cinema-panel">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-display text-[20px] font-bold tracking-[-0.02em]">{salesOpen ? 'Séances' : 'Séances prévues'}</p>
+          <p className="font-display text-[20px] font-bold tracking-[-0.02em]">{tx(salesOpen ? 'Séances' : 'Séances prévues')}</p>
           <p className="mt-0.5 text-[13px] text-ink-3">
             {salesOpen
-              ? (multiPick ? 'Choisissez un jour, puis une ou plusieurs heures.' : 'Choisissez un jour, puis une heure.')
-              : 'Horaires à titre indicatif. La billetterie n’est pas encore ouverte.'}
+              ? tx(multiPick ? 'Choisissez un jour, puis une ou plusieurs heures.' : 'Choisissez un jour, puis une heure.')
+              : tx('Horaires à titre indicatif. La billetterie n’est pas encore ouverte.')}
           </p>
         </div>
-        {from != null ? <span className="shrink-0 rounded-full bg-surf px-2.5 py-1 font-mono text-[12px] font-semibold text-ink-2">Dès {fcfa(from)}</span> : null}
+        {from != null ? <span className="shrink-0 rounded-full bg-surf px-2.5 py-1 font-mono text-[12px] font-semibold text-ink-2">{tx(`Dès ${fcfa(from)}`)}</span> : null}
       </div>
 
-      <div role="tablist" aria-label="Jours de projection" className="mt-4 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div role="tablist" aria-label={tx("Jours de projection")} className="mt-4 flex w-full min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {days.map((iso) => {
           const active = iso === day;
           const list = seancesOn(visibleSeances, iso);
@@ -207,10 +209,10 @@ export default function CinemaTicketPanel({
                 active ? 'border-brand bg-brand text-white' : gone ? 'border-line bg-surf text-ink-4' : 'border-line bg-white text-ink'
               }`}
             >
-              <span className={`text-[11.5px] font-medium ${active ? 'text-white/80' : 'text-ink-3'}`}>{iso === today ? 'Auj.' : weekdayShort(iso)}</span>
+              <span className={`text-[11.5px] font-medium ${active ? 'text-white/80' : 'text-ink-3'}`}>{tx(iso === today ? 'Auj.' : weekdayShort(iso))}</span>
               <span className="font-mono text-[19px] font-semibold leading-tight">{dayNumber(iso)}</span>
-              <span className={`text-[11px] ${active ? 'text-white/80' : 'text-ink-3'}`}>{gone ? 'Complet' : monthShort(iso)}</span>
-              {marked ? <span className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-brand'}`} aria-label="Séance choisie ce jour" /> : null}
+              <span className={`text-[11px] ${active ? 'text-white/80' : 'text-ink-3'}`}>{gone ? tx('Complet') : monthShort(iso)}</span>
+              {marked ? <span className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-brand'}`} aria-label={tx("Séance choisie ce jour")} /> : null}
             </button>
           );
         })}
@@ -250,25 +252,25 @@ export default function CinemaTicketPanel({
                   </span>
                   <span className={`mt-1 block text-[12px] ${sel ? 'text-white/85' : 'text-ink-3'}`}>
                     {s.end_time ? (
-                      <>{s.end_is_estimate ? 'Fin prévue ' : 'Fin '}<span className="font-mono">{s.end_time}</span>{crossesMidnight(s.start_time, s.end_time) ? ' (lendemain)' : ''}</>
-                    ) : 'Fin non communiquée'}
+                      <>{s.end_is_estimate ? tx('Fin prévue ') : tx('Fin ')}<span className="font-mono">{s.end_time}</span>{crossesMidnight(s.start_time, s.end_time) ? tx(' (lendemain)') : ''}</>
+                    ) : tx('Fin non communiquée')}
                   </span>
                   {extras && extras !== s.version ? <span className={`block text-[12px] ${sel ? 'text-white/85' : 'text-ink-3'}`}>{[s.hall, s.format].filter(Boolean).join(' · ')}</span> : null}
                   <span className={`mt-1.5 block text-[12px] font-semibold ${sel ? 'text-white' : s.state === 'filling' ? 'text-[#B7791F]' : off ? 'text-ink-4' : 'text-ink-2'}`}>
-                    {STATE_LABEL[s.state] || (!salesOpen ? 'Vente pas encore ouverte' : sMin != null && varies ? `Dès ${fcfa(sMin)}` : 'Places disponibles')}
+                    {tx(STATE_LABEL[s.state] || (!salesOpen ? 'Vente pas encore ouverte' : sMin != null && varies ? `Dès ${fcfa(sMin)}` : 'Places disponibles'))}
                   </span>
                 </button>
               </li>
             );
           })}
         </ul>
-        {daySeances.length === 0 ? <p className="px-4 pb-4 text-[13px] text-ink-3">Aucune séance ce jour-là.</p> : null}
+        {daySeances.length === 0 ? <p className="px-4 pb-4 text-[13px] text-ink-3">{tx("Aucune séance ce jour-là.")}</p> : null}
       </div>
-      <p className="mt-2 text-[12px] text-ink-3">Heures de Ouagadougou. Placement libre.</p>
+      <p className="mt-2 text-[12px] text-ink-3">{tx("Heures de Ouagadougou. Placement libre.")}</p>
 
       {chosen ? (
         <div ref={stepRef} className="mt-5 scroll-mt-4 border-t border-line pt-4" data-testid="cinema-ticket-step">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">{chosenList.length > 1 ? 'Vos séances' : 'Votre séance'}</p>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">{tx(chosenList.length > 1 ? 'Vos séances' : 'Votre séance')}</p>
           <ul className="mt-2 space-y-1.5 text-[14px] text-ink-2">
             {chosenList.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-2">
@@ -279,17 +281,17 @@ export default function CinemaTicketPanel({
                   <span className="font-mono">{formatShowtime(row.start_time) || row.start_time}</span>
                 </span>
                 {multiPick ? (
-                  <button type="button" onClick={() => pickSeance(row)} className="shrink-0 text-[12.5px] font-semibold text-ink-3">Retirer</button>
+                  <button type="button" onClick={() => pickSeance(row)} className="shrink-0 text-[12.5px] font-semibold text-ink-3">{tx("Retirer")}</button>
                 ) : null}
               </li>
             ))}
             {chosenList.length === 1 && seanceExtras(chosen) ? <li className="flex items-center gap-2"><FilmStrip size={16} /> {seanceExtras(chosen)}</li> : null}
           </ul>
           {multiPick && chosenList.length > 1 ? (
-            <p className="mt-2 text-[12.5px] text-ink-3">Les quantités choisies s’appliquent à chaque séance.</p>
+            <p className="mt-2 text-[12.5px] text-ink-3">{tx("Les quantités choisies s’appliquent à chaque séance.")}</p>
           ) : null}
 
-          <p className="mt-4 text-[13px] font-semibold text-ink-2">Billets</p>
+          <p className="mt-4 text-[13px] font-semibold text-ink-2">{tx("Billets")}</p>
           <div className="mt-2 divide-y divide-line rounded-[12px] border border-line">
             {rows.map((ticket) => {
               const price = seancePrice(chosen, ticket.id, Number(ticket.price));
@@ -301,9 +303,9 @@ export default function CinemaTicketPanel({
                     <p className="font-mono text-[13px] text-ink-2">{fcfa(price)}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <button type="button" aria-label={`Retirer un billet ${ticket.name}`} onClick={() => change(ticket, -1)} disabled={!salesOpen || q === 0} className="grid h-10 w-10 place-items-center rounded-full border border-line disabled:opacity-40"><Minus size={14} /></button>
+                    <button type="button" aria-label={tx(`Retirer un billet ${ticket.name}`)} onClick={() => change(ticket, -1)} disabled={!salesOpen || q === 0} className="grid h-10 w-10 place-items-center rounded-full border border-line disabled:opacity-40"><Minus size={14} /></button>
                     <span className="w-5 text-center font-mono text-[15px] font-semibold tabular-nums">{q}</span>
-                    <button type="button" aria-label={`Ajouter un billet ${ticket.name}`} onClick={() => change(ticket, 1)} disabled={!salesOpen} className="grid h-10 w-10 place-items-center rounded-full border border-line disabled:opacity-40"><Plus size={14} /></button>
+                    <button type="button" aria-label={tx(`Ajouter un billet ${ticket.name}`)} onClick={() => change(ticket, 1)} disabled={!salesOpen} className="grid h-10 w-10 place-items-center rounded-full border border-line disabled:opacity-40"><Plus size={14} /></button>
                   </div>
                 </div>
               );
@@ -312,18 +314,18 @@ export default function CinemaTicketPanel({
 
           {salesOpen ? (
             <div className="mt-4 space-y-1 text-[14px]">
-              <p className="flex justify-between"><span className="text-ink-3">Billets</span><span className="font-mono tabular-nums">{fcfa(subtotal)}</span></p>
-              {fees.total_buyer_fees ? <p className="flex justify-between"><span className="text-ink-3">Frais de service</span><span className="font-mono tabular-nums">{fcfa(fees.total_buyer_fees)}</span></p> : null}
-              <p className="flex justify-between pt-1 font-display text-[18px] font-bold"><span>Total</span><span className="font-mono tabular-nums">{fcfa(total)}</span></p>
+              <p className="flex justify-between"><span className="text-ink-3">{tx("Billets")}</span><span className="font-mono tabular-nums">{fcfa(subtotal)}</span></p>
+              {fees.total_buyer_fees ? <p className="flex justify-between"><span className="text-ink-3">{tx("Frais de service")}</span><span className="font-mono tabular-nums">{fcfa(fees.total_buyer_fees)}</span></p> : null}
+              <p className="flex justify-between pt-1 font-display text-[18px] font-bold"><span>{tx("Total")}</span><span className="font-mono tabular-nums">{fcfa(total)}</span></p>
             </div>
           ) : (
-            <p className="mt-3 text-[13px] leading-relaxed text-ink-3">La billetterie n’est pas encore ouverte. Les tarifs ci-dessus sont ceux de cette séance.</p>
+            <p className="mt-3 text-[13px] leading-relaxed text-ink-3">{tx("La billetterie n’est pas encore ouverte. Les tarifs ci-dessus sont ceux de cette séance.")}</p>
           )}
 
           {/* Mobile: sticky bar at the bottom of the screen while the ticket step is on screen. Desktop: plain button. */}
           <div className="sticky bottom-0 z-30 -mx-4 mt-4 border-t border-line bg-white/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur min-[400px]:-mx-5 min-[400px]:px-5 min-[1280px]:static min-[1280px]:mx-0 min-[1280px]:border-0 min-[1280px]:bg-transparent min-[1280px]:p-0">
             {salesOpen && count > 0 ? (
-              <p className="mb-2 flex justify-between text-[13px] text-ink-3 min-[1280px]:hidden"><span>{count} billet{count > 1 ? 's' : ''}</span><span className="font-mono font-semibold text-ink tabular-nums">{fcfa(total)}</span></p>
+              <p className="mb-2 flex justify-between text-[13px] text-ink-3 min-[1280px]:hidden"><span>{tx(`${count} billet${count > 1 ? 's' : ''}`)}</span><span className="font-mono font-semibold text-ink tabular-nums">{fcfa(total)}</span></p>
             ) : null}
             <button
               type="button"
@@ -332,22 +334,22 @@ export default function CinemaTicketPanel({
               data-testid="cinema-continue"
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-brand text-[15px] font-semibold text-white disabled:opacity-50"
             >
-              {salesOpen ? (<>Continuer{orderCount > 0 ? ` · ${orderCount} billet${orderCount > 1 ? 's' : ''}` : ''} <ArrowRight size={16} weight="bold" /></>) : 'Vente pas encore ouverte'}
+              {salesOpen ? (<>{tx("Continuer")}{orderCount > 0 ? ` · ${tx(`${orderCount} billet${orderCount > 1 ? 's' : ''}`)}` : ''} <ArrowRight size={16} weight="bold" /></>) : tx('Vente pas encore ouverte')}
             </button>
-            {salesOpen ? <p className="mt-2 text-center text-[12px] text-ink-3">{count === 0 ? 'Choisissez au moins un billet.' : 'Achat possible sans compte.'}</p> : null}
+            {salesOpen ? <p className="mt-2 text-center text-[12px] text-ink-3">{tx(count === 0 ? 'Choisissez au moins un billet.' : 'Achat possible sans compte.')}</p> : null}
           </div>
         </div>
       ) : (
         <div className="mt-5 border-t border-line pt-4">
           <p className="text-[13.5px] leading-relaxed text-ink-3">
-            {salesOpen ? 'Choisissez une heure pour voir les billets de la séance.' : 'La billetterie n’est pas encore ouverte. Choisissez une heure pour voir les tarifs de la séance.'}
+            {tx(salesOpen ? 'Choisissez une heure pour voir les billets de la séance.' : 'La billetterie n’est pas encore ouverte. Choisissez une heure pour voir les tarifs de la séance.')}
           </p>
           {!salesOpen && types.some((t) => Number(t.price) > 0) ? (
             <ul className="mt-3 space-y-1.5">
               {types.filter((t) => Number(t.price) > 0).map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-3 text-[14px]">
                   <span className="min-w-0 truncate text-ink-2">{t.name}</span>
-                  <span className="shrink-0 font-mono font-medium">{varies ? `Dès ${fcfa(lowestPrice(visibleSeances.map((s) => ({ ...s, state: 'open' as const })), [t.id]) ?? Number(t.price))}` : fcfa(seancePrice(visibleSeances[0] || seances[0], t.id, Number(t.price)))}</span>
+                  <span className="shrink-0 font-mono font-medium">{varies ? tx(`Dès ${fcfa(lowestPrice(visibleSeances.map((s) => ({ ...s, state: 'open' as const })), [t.id]) ?? Number(t.price))}`) : fcfa(seancePrice(visibleSeances[0] || seances[0], t.id, Number(t.price)))}</span>
                 </li>
               ))}
             </ul>

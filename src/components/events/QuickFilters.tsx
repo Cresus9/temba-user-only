@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { CaretDown, CalendarBlank, MapPin, Moon } from '@phosphor-icons/react';
 import { SHOW_FREE_FROM_ZERO_PRICE } from '../../utils/labels';
+import { useTx } from '../../context/TranslationContext';
 
 export interface QuickFilterState {
   city: string;
@@ -42,6 +43,7 @@ export default function QuickFilters({
   cities?: string[];
   align?: 'home' | 'wide';
 }) {
+  const tx = useTx();
   const row = align === 'home'
     ? 'mx-auto w-full max-w-[1200px] px-5 md:px-10'
     : 'mx-auto max-w-[1440px] px-5 md:px-16 xl:px-20';
@@ -51,25 +53,25 @@ export default function QuickFilters({
         <label className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-[10px] border border-line bg-white px-3 text-[14.5px] font-semibold">
           <MapPin size={17} weight="fill" />
           <select
-            aria-label="Ville"
+            aria-label={tx("Ville")}
             value={value.city}
             onChange={(event) => onChange({ ...value, city: event.target.value })}
             className="appearance-none bg-transparent pr-1 focus:outline-none"
           >
-            {cities.map((city) => <option key={city}>{city}</option>)}
+            {cities.map((city) => <option key={city} value={city}>{tx(city)}</option>)}
           </select>
           <CaretDown size={13} weight="bold" />
         </label>
         <span className="h-7 w-px shrink-0 bg-line" />
         <Chip on={value.tonight} onClick={() => onChange({ ...value, tonight: !value.tonight, weekend: value.tonight ? value.weekend : false })}>
-          <Moon size={17} /> Ce soir
+          <Moon size={17} /> {tx("Ce soir")}
         </Chip>
         <Chip on={value.weekend} onClick={() => onChange({ ...value, weekend: !value.weekend, tonight: value.weekend ? value.tonight : false })}>
-          <CalendarBlank size={17} /> Ce week-end
+          <CalendarBlank size={17} /> {tx("Ce week-end")}
         </Chip>
         {SHOW_FREE_FROM_ZERO_PRICE && (
           <Chip on={value.free} onClick={() => onChange({ ...value, free: !value.free })}>
-            Entrée libre
+            {tx("Entrée libre")}
           </Chip>
         )}
       </div>

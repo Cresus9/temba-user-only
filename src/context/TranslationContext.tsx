@@ -1,6 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase-client';
 import toast from 'react-hot-toast';
+import {
+  LOCALES,
+  detectLocale,
+  readBrowserSignals,
+  saveLocaleChoice,
+  setActiveLocale,
+  isLocale,
+  type Locale,
+} from '../i18n/locale';
+import { EN, tx as translateUi } from '../i18n/messages';
 
 interface Translations {
   [key: string]: {
@@ -12,22 +22,49 @@ interface TranslationContextType {
   locale: string;
   setLocale: (locale: string) => void;
   t: (key: string, params?: { default: string; [key: string]: string | number }) => string;
+  /** Translate a French UI string into the active language (French returns it unchanged). */
+  tx: (text: string) => string;
   loading: boolean;
   availableLocales: string[];
 }
 
 const TranslationContext = createContext<TranslationContextType | undefined>(undefined);
 
+function initialLocale(): Locale {
+  const detected = detectLocale(readBrowserSignals());
+  if (detected.fromUrl) saveLocaleChoice(detected.locale);
+  setActiveLocale(detected.locale);
+  if (typeof document !== 'undefined') document.documentElement.lang = detected.locale;
+  return detected.locale;
+}
+
 export function TranslationProvider({ children }: { children: React.ReactNode }) {
-  const [locale] = useState('fr');
+  const [locale, setLocaleState] = useState<Locale>(initialLocale);
   const [translations, setTranslations] = useState<Translations>({});
   const [loading, setLoading] = useState(true);
-  const [availableLocales] = useState(['fr']);
+  const availableLocales = LOCALES;
+
+  // Keep module-level formatters (dates, prices) in sync before children render.
+  setActiveLocale(locale);
 
   useEffect(() => {
-    localStorage.setItem('locale', locale);
-    fetchTranslations();
+    document.documentElement.lang = locale;
+    setActiveLocale(locale);
   }, [locale]);
+
+  useEffect(() => {
+    fetchTranslations();
+    // French DB strings are loaded once; English comes from the bundled dictionary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setLocale = useCallback((next: string) => {
+    if (!isLocale(next)) return;
+    saveLocaleChoice(next);
+    setActiveLocale(next);
+    if (typeof document !== 'undefined') document.documentElement.lang = next;
+    setLocaleState(next);
+  }, []);
 
   const TRANS_CACHE_KEY   = 'temba_translations_fr';
   const TRANS_CACHE_TS    = 'temba_translations_fr_ts';
@@ -82,6 +119,11 @@ export function TranslationProvider({ children }: { children: React.ReactNode })
     // Get translation for current locale
     let translation = translations[key]?.[locale];
 
+    if (locale === 'en' && !translation) {
+      // Bundled English first (no network), then the English version of the French DB string / default.
+      translation = EN[key] ?? translateUi(translations[key]?.fr ?? params?.default ?? key, 'en');
+    }
+
     // If no translation found, use default or key
     if (!translation) {
       translation = params?.default || key;
@@ -99,21 +141,17 @@ export function TranslationProvider({ children }: { children: React.ReactNode })
     return translation;
   };
 
-  const setLocale = () => {
-    // Cette fonction ne fait rien car nous n'avons qu'une seule langue
-    return;
-  };
+  const tx = useCallback((text: string) => translateUi(text, locale), [locale]);
+
+  const value = useMemo(
+    () => ({ locale, setLocale, t, tx, loading, availableLocales }),
+    // t closes over translations + locale
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, setLocale, translations, loading, tx],
+  );
 
   return (
-    <TranslationContext.Provider 
-      value={{ 
-        locale, 
-        setLocale, 
-        t, 
-        loading,
-        availableLocales 
-      }}
-    >
+    <TranslationContext.Provider value={value}>
       {children}
     </TranslationContext.Provider>
   );
@@ -125,4 +163,14 @@ export function useTranslation() {
     throw new Error('useTranslation doit être utilisé à l\'intérieur d\'un TranslationProvider');
   }
   return context;
+}
+
+/**
+ * Translator for French UI copy. Falls back to French outside a provider so
+ * isolated component tests keep rendering the original French strings.
+ */
+export function useTx(): (text: string) => string {
+  const context = useContext(TranslationContext);
+  const locale = context?.locale;
+  return useCallback((text: string) => translateUi(text, locale === 'en' ? 'en' : 'fr'), [locale]);
 }

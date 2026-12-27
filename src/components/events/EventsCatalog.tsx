@@ -6,6 +6,7 @@ import { Event } from '../../types/event';
 import { calendarDayInZone } from '../../utils/formatters';
 import { eventToday } from '../../utils/eventDisplay';
 import { categoryLabelFr, eventPricePresentation, SHOW_FREE_FROM_ZERO_PRICE } from '../../utils/labels';
+import { useTx } from '../../context/TranslationContext';
 
 export interface CatalogFilters {
   search: string;
@@ -76,6 +77,7 @@ export default function EventsCatalog({
   onChange,
   onClear,
 }: Props) {
+  const tx = useTx();
   const [sort, setSort] = useState<'date' | 'price'>('date');
   const [freeOnly, setFreeOnly] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -128,15 +130,15 @@ export default function EventsCatalog({
 
   const sidebar = (
     <div>
-      <FilterGroup title="Ville" options={cities.slice(0, 12).map((c) => ({ id: c, label: c }))} value={filters.location} onPick={(id) => onChange({ location: filters.location === id ? '' : id })} />
-      <FilterGroup title="Catégorie" options={categories.map((c) => ({ id: c.value, label: c.label.replace(/\s*\(\d+\)\s*$/, '') }))} value={filters.category} onPick={(id) => onChange({ category: filters.category === id ? '' : id })} />
+      <FilterGroup title={tx("Ville")} options={cities.slice(0, 12).map((c) => ({ id: c, label: c }))} value={filters.location} onPick={(id) => onChange({ location: filters.location === id ? '' : id })} />
+      <FilterGroup title={tx("Catégorie")} options={categories.map((c) => ({ id: c.value, label: c.label.replace(/\s*\(\d+\)\s*$/, '') }))} value={filters.category} onPick={(id) => onChange({ category: filters.category === id ? '' : id })} />
       {countries.length > 1 && (
-        <FilterGroup title="Pays" options={countries.map((c) => ({ id: c.code, label: c.name }))} value={filters.country} onPick={(id) => onChange({ country: filters.country === id ? '' : id })} />
+        <FilterGroup title={tx("Pays")} options={countries.map((c) => ({ id: c.code, label: c.name }))} value={filters.country} onPick={(id) => onChange({ country: filters.country === id ? '' : id })} />
       )}
       {SHOW_FREE_FROM_ZERO_PRICE && (
-      <FilterGroup title="Prix" options={[{ id: 'free', label: 'Entrée libre' }, { id: 'paid', label: 'Payant' }]} value={freeOnly ? 'free' : ''} onPick={(id) => setFreeOnly(id === 'free' ? !freeOnly : false)} />
+      <FilterGroup title={tx("Prix")} options={[{ id: 'free', label: 'Entrée libre' }, { id: 'paid', label: 'Payant' }]} value={freeOnly ? 'free' : ''} onPick={(id) => setFreeOnly(id === 'free' ? !freeOnly : false)} />
       )}
-      <button type="button" onClick={() => { setFreeOnly(false); onClear(); }} className="mt-3 text-[14px] font-semibold text-brand">Effacer les filtres</button>
+      <button type="button" onClick={() => { setFreeOnly(false); onClear(); }} className="mt-3 text-[14px] font-semibold text-brand">{tx("Effacer les filtres")}</button>
     </div>
   );
 
@@ -144,19 +146,19 @@ export default function EventsCatalog({
     <div className="bg-white">
       <div className="mx-auto max-w-[1200px] px-5 pb-16 pt-7 md:px-10">
         <nav className="flex items-center gap-2 text-[13px] font-medium text-ink-3">
-          <Link to="/">Accueil</Link><CaretRight size={12} /><span className="text-ink">Événements</span>
+          <Link to="/">{tx("Accueil")}</Link><CaretRight size={12} /><span className="text-ink">{tx("Événements")}</span>
         </nav>
         <div className="mt-3 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <h1 className="font-display text-[36px] font-bold tracking-[-0.03em] md:text-[44px]">Événements</h1>
-            <p className="mt-2 text-[16px] text-ink-3">{loading ? 'Chargement…' : `${totalEvents ?? ordered.length} événements · Burkina Faso et Côte d'Ivoire`}</p>
+            <h1 className="font-display text-[36px] font-bold tracking-[-0.03em] md:text-[44px]">{tx("Événements")}</h1>
+            <p className="mt-2 text-[16px] text-ink-3">{loading ? tx('Chargement…') : `${totalEvents ?? ordered.length} ${tx("événements · Burkina Faso et Côte d'Ivoire")}`}</p>
           </div>
           <label className="flex h-12 w-full items-center gap-2 rounded-[10px] border border-line px-3.5 text-ink-4 md:w-[400px]">
             <MagnifyingGlass size={20} />
             <input
               value={filters.search}
               onChange={(e) => onChange({ search: e.target.value })}
-              placeholder="Rechercher un événement, un artiste, un lieu"
+              placeholder={tx("Rechercher un événement, un artiste, un lieu")}
               className="w-full bg-transparent text-[15px] text-ink placeholder:text-ink-4 focus:outline-none"
             />
           </label>
@@ -169,18 +171,18 @@ export default function EventsCatalog({
             </button>
           ))}
           {SHOW_FREE_FROM_ZERO_PRICE && (
-          <button type="button" onClick={() => setFreeOnly((v) => !v)} className={`h-10 shrink-0 rounded-lg border px-3.5 text-[14px] font-medium ${freeOnly ? 'border-ink bg-ink text-white' : 'border-line'}`}>Entrée libre</button>
+          <button type="button" onClick={() => setFreeOnly((v) => !v)} className={`h-10 shrink-0 rounded-lg border px-3.5 text-[14px] font-medium ${freeOnly ? 'border-ink bg-ink text-white' : 'border-line'}`}>{tx("Entrée libre")}</button>
           )}
           <span className="flex-1" />
           <label className="hidden h-10 shrink-0 items-center gap-2 rounded-lg border border-line px-3 text-[14px] md:inline-flex">
-            Trier :
+            {tx("Trier :")}
             <select value={sort} onChange={(e) => setSort(e.target.value as 'date' | 'price')} className="bg-transparent font-medium focus:outline-none">
-              <option value="date">date</option>
-              <option value="price">prix</option>
+              <option value="date">{tx("date")}</option>
+              <option value="price">{tx("prix")}</option>
             </select>
           </label>
           <button type="button" onClick={() => setSheet(true)} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-line px-3 text-[14px] font-medium md:hidden">
-            <SlidersHorizontal size={18} /> Filtres
+            <SlidersHorizontal size={18} /> {tx("Filtres")}
           </button>
         </div>
 
@@ -189,13 +191,13 @@ export default function EventsCatalog({
           <div>
             {chips.length > 0 && (
               <div className="mb-5 flex flex-wrap items-center gap-2 text-[14px]">
-                <span className="text-ink-3">Filtres actifs :</span>
+                <span className="text-ink-3">{tx("Filtres actifs :")}</span>
                 {chips.map((chip) => (
                   <button key={chip} type="button" onClick={onClear} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[13px]">
                     {chip} <X size={14} />
                   </button>
                 ))}
-                <span className="ml-auto text-ink-3">{ordered.length} résultat{ordered.length > 1 ? 's' : ''}</span>
+                <span className="ml-auto text-ink-3">{ordered.length} {tx("résultat")}{ordered.length > 1 ? 's' : ''}</span>
               </div>
             )}
             {loading ? (
@@ -210,9 +212,9 @@ export default function EventsCatalog({
               </div>
             ) : ordered.length === 0 ? (
               <div className="border-y border-line py-16">
-                <p className="font-display text-[22px] font-bold">Aucun événement</p>
-                <p className="mt-2 text-[15px] text-ink-3">Aucun résultat pour ces filtres.</p>
-                <button type="button" onClick={() => { setFreeOnly(false); onClear(); }} className="mt-4 text-[15px] font-semibold text-brand">Effacer les filtres</button>
+                <p className="font-display text-[22px] font-bold">{tx("Aucun événement")}</p>
+                <p className="mt-2 text-[15px] text-ink-3">{tx("Aucun résultat pour ces filtres.")}</p>
+                <button type="button" onClick={() => { setFreeOnly(false); onClear(); }} className="mt-4 text-[15px] font-semibold text-brand">{tx("Effacer les filtres")}</button>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 xl:grid-cols-4">
@@ -225,14 +227,14 @@ export default function EventsCatalog({
 
       {sheet && (
         <div className="fixed inset-0 z-[80] md:hidden">
-          <button type="button" className="absolute inset-0 bg-ink/40" aria-label="Fermer" onClick={() => setSheet(false)} />
+          <button type="button" className="absolute inset-0 bg-ink/40" aria-label={tx("Fermer")} onClick={() => setSheet(false)} />
           <div className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white px-5 pb-8 pt-4">
             <div className="mb-3 flex items-center justify-between">
-              <p className="font-display text-[20px] font-bold">Filtres</p>
-              <button type="button" onClick={() => setSheet(false)} aria-label="Fermer"><X size={22} /></button>
+              <p className="font-display text-[20px] font-bold">{tx("Filtres")}</p>
+              <button type="button" onClick={() => setSheet(false)} aria-label={tx("Fermer")}><X size={22} /></button>
             </div>
             {sidebar}
-            <button type="button" onClick={() => setSheet(false)} className="mt-6 h-12 w-full rounded-[10px] bg-ink text-[15px] font-semibold text-white">Voir {ordered.length} événements</button>
+            <button type="button" onClick={() => setSheet(false)} className="mt-6 h-12 w-full rounded-[10px] bg-ink text-[15px] font-semibold text-white">{tx("Voir")} {ordered.length} {tx("événements")}</button>
           </div>
         </div>
       )}

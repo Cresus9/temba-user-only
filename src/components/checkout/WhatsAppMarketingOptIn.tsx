@@ -1,4 +1,5 @@
 import { Megaphone } from '@phosphor-icons/react';
+import { useTx } from '../../context/TranslationContext';
 
 interface WhatsAppMarketingOptInProps {
   checked: boolean;
@@ -10,6 +11,7 @@ interface WhatsAppMarketingOptInProps {
  * Stored in whatsapp_marketing_contacts (set_whatsapp_marketing_opt_in). « STOP » unsubscribes.
  */
 export default function WhatsAppMarketingOptIn({ checked, onChange }: WhatsAppMarketingOptInProps) {
+  const tx = useTx();
   return (
     <label
       htmlFor="checkout-whatsapp-marketing-optin"
@@ -26,10 +28,10 @@ export default function WhatsAppMarketingOptIn({ checked, onChange }: WhatsAppMa
       <span className="min-w-0">
         <span className="flex items-start gap-1.5 text-[13px] font-semibold leading-snug text-ink">
           <Megaphone size={18} weight="fill" className="mt-px shrink-0 text-brand" aria-hidden="true" />
-          <span>Recevoir les nouveaux événements Temba sur WhatsApp</span>
+          <span>{tx("Recevoir les nouveaux événements Temba sur WhatsApp")}</span>
         </span>
         <span className="mt-0.5 block text-[11px] leading-relaxed text-ink-mute/85">
-          Facultatif. Quelques messages sur les événements à venir. Répondez STOP pour vous désabonner.
+          {tx("Facultatif. Quelques messages sur les événements à venir. Répondez STOP pour vous désabonner.")}
         </span>
       </span>
     </label>

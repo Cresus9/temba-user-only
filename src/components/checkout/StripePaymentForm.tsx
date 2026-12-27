@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { formatCheckoutPrice } from '../../utils/formatters';
 import { normalizeCurrencyCode, stripeSimpleModeAmount } from '../../utils/currencyAmount';
 import type { LineAllocation } from '../../utils/lineAllocations';
+import { useTx } from '../../context/TranslationContext';
 
 interface StripePaymentFormProps {
   xofAmountMinor: number;
@@ -54,6 +55,7 @@ export default function StripePaymentForm({
   isProcessing,
   setIsProcessing,
 }: StripePaymentFormProps) {
+  const tx = useTx();
   const stripe = useStripe();
   const elements = useElements();
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
@@ -72,14 +74,14 @@ export default function StripePaymentForm({
 
     if (!stripe || !elements) {
       console.error('❌ [STRIPE] Stripe or Elements not loaded');
-      onError('Stripe n\'est pas chargé');
+      onError(tx('Stripe n\'est pas chargé'));
       return;
     }
 
     const cardElement = elements.getElement(CardElement);
     if (!cardElement) {
       console.error('❌ [STRIPE] Card element not found');
-      onError('Élément de carte introuvable');
+      onError(tx('Élément de carte introuvable'));
       return;
     }
 
@@ -112,14 +114,14 @@ export default function StripePaymentForm({
 
         if (!orderResult.success) {
           console.error('❌ [STRIPE STEP 1] Order preparation failed:', orderResult);
-          throw new Error(orderResult.error || 'Échec de la préparation de la commande');
+          throw new Error(orderResult.error || tx('Échec de la préparation de la commande'));
         }
 
         ticketQuantities = orderResult.ticketQuantities || tickets;
       } else {
         const resolved = resolveGuestEmail(guestEmail, guestPhone);
         if (!resolved) {
-          throw new Error('Pour la carte, entrez un e-mail ou un numéro de téléphone');
+          throw new Error(tx('Pour la carte, entrez un e-mail ou un numéro de téléphone'));
         }
       }
 
@@ -209,7 +211,7 @@ export default function StripePaymentForm({
 
       if (!paymentResponse.clientSecret) {
         console.error('❌ [STRIPE STEP 2] Client secret missing');
-        throw new Error('Client secret manquant dans la réponse Stripe');
+        throw new Error(tx('Client secret manquant dans la réponse Stripe'));
       }
 
       if (!paymentResponse.paymentToken) {
@@ -248,7 +250,7 @@ export default function StripePaymentForm({
         console.error('❌ [STRIPE STEP 3] Payment confirmation failed');
         console.error('Error:', confirmError);
         setPaymentStatus('error');
-        onError(confirmError.message || 'Paiement échoué');
+        onError(confirmError.message || tx('Paiement échoué'));
         return;
       }
 
@@ -275,7 +277,7 @@ export default function StripePaymentForm({
           finalPaymentToken,
           paymentResponse.guestToken
         );
-        toast.success('Paiement réussi !');
+        toast.success(tx('Paiement réussi !'));
       } else {
         console.warn('⚠️ [STRIPE STEP 3] Payment not succeeded');
         console.warn('Status:', paymentIntent.status);
@@ -308,24 +310,24 @@ export default function StripePaymentForm({
     <div className="space-y-5">
       {/* Payment Summary */}
       <div className="bg-cream rounded-xl2 border border-line p-4">
-        <p className="eyebrow !mb-2.5">Résumé du paiement</p>
+        <p className="eyebrow !mb-2.5">{tx("Résumé du paiement")}</p>
         <div className="space-y-1.5 text-[13px]">
           {/* Breakdown */}
           {subtotal !== undefined && serviceFees !== undefined && (
             <>
               <div className="flex justify-between">
-                <span className="text-ink-mute">Sous-total</span>
+                <span className="text-ink-mute">{tx("Sous-total")}</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(subtotal, currency)}</span>
               </div>
               {(serviceFees ?? 0) > 0 && (
               <div className="flex justify-between">
-                <span className="text-ink-mute">Frais de service</span>
+                <span className="text-ink-mute">{tx("Frais de service")}</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(serviceFees, currency)}</span>
               </div>
               )}
               <div className="border-t border-line pt-2 mt-1.5">
                 <div className="flex justify-between items-baseline">
-                  <span className="text-[13px] font-bold text-ink">Total</span>
+                  <span className="text-[13px] font-bold text-ink">{tx("Total")}</span>
                   <span
                     className="text-[18px] font-bold text-ink tabular-nums tracking-tight"
                     style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
@@ -341,16 +343,16 @@ export default function StripePaymentForm({
           {fxQuote && (
             <div className="border-t border-line pt-2 mt-1.5 space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-ink-mute">Montant débité</span>
+                <span className="text-ink-mute">{tx("Montant débité")}</span>
                 <span className="tabular-nums text-ink">{formatUSDAmount(fxQuote.usd_cents)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-mute">Taux de change</span>
+                <span className="text-ink-mute">{tx("Taux de change")}</span>
                 <span
                   className="tabular-nums text-ink"
                   style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                 >
-                  1 USD = {fxQuote.effective_xof_per_usd} XOF
+                  {tx("1 USD =")} {fxQuote.effective_xof_per_usd} {tx("XOF")}
                 </span>
               </div>
             </div>
@@ -363,7 +365,7 @@ export default function StripePaymentForm({
         <div>
           <label className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink mb-1.5">
             <CreditCard className="h-3.5 w-3.5" />
-            Informations de la carte
+            {tx("Informations de la carte")}
           </label>
           <div className="border border-line rounded-lg px-3.5 py-3 bg-paper transition-shadow focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
             <CardElement
@@ -391,21 +393,21 @@ export default function StripePaymentForm({
         {paymentStatus === 'processing' && (
           <div className="flex items-center gap-2.5 p-3 bg-brand-50 border border-brand/20 rounded-lg">
             <Loader className="w-4 h-4 animate-spin text-brand flex-shrink-0" />
-            <span className="text-[13px] text-brand-800">Traitement du paiement…</span>
+            <span className="text-[13px] text-brand-800">{tx("Traitement du paiement…")}</span>
           </div>
         )}
 
         {paymentStatus === 'success' && (
           <div className="flex items-center gap-2.5 p-3 bg-green-50 border border-green-200 rounded-lg">
             <Check className="w-4 h-4 text-green-600 flex-shrink-0" />
-            <span className="text-[13px] font-semibold text-green-700">Paiement réussi !</span>
+            <span className="text-[13px] font-semibold text-green-700">{tx("Paiement réussi !")}</span>
           </div>
         )}
 
         {paymentStatus === 'error' && (
           <div className="flex items-center gap-2.5 p-3 bg-red-50 border border-red-200 rounded-lg">
             <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-            <span className="text-[13px] text-red-700">Paiement échoué. Veuillez réessayer.</span>
+            <span className="text-[13px] text-red-700">{tx("Paiement échoué. Veuillez réessayer.")}</span>
           </div>
         )}
 
@@ -419,12 +421,12 @@ export default function StripePaymentForm({
           {isProcessing ? (
             <>
               <Loader className="w-5 h-5 animate-spin" />
-              <span>Traitement…</span>
+              <span>{tx("Traitement…")}</span>
             </>
           ) : (
             <>
               <CreditCard className="w-4 h-4" />
-              <span>Payer avec la carte</span>
+              <span>{tx("Payer avec la carte")}</span>
               <span aria-hidden>→</span>
             </>
           )}
@@ -434,7 +436,7 @@ export default function StripePaymentForm({
       {/* Security Notice */}
       <div className="flex items-center justify-center gap-1.5 text-[11px] text-ink-mute pt-1">
         <span aria-hidden>🔒</span>
-        <span>Sécurisé · Propulsé par Stripe</span>
+        <span>{tx("Sécurisé · Propulsé par Stripe")}</span>
       </div>
     </div>
   );
