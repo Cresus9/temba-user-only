@@ -5,7 +5,7 @@ import { calendarDayInZone } from '../utils/formatters';
 import {
   addDays,
   categoryKind,
-  isActiveEventDate,
+  isScheduleEventDate,
   isPastSpan,
   spanFor,
   spanFromDateRows,
@@ -27,7 +27,8 @@ async function loadDateRows(ids: string[]): Promise<DateRow[]> {
 function groupActiveRows(rows: DateRow[]): Map<string, ScheduleDateRow[]> {
   const byEvent = new Map<string, ScheduleDateRow[]>();
   rows.forEach((row) => {
-    if (!isActiveEventDate(row.status)) return;
+    // COMPLETED days still count toward the span (final day) until the 10:00 past cutoff.
+    if (!isScheduleEventDate(row.status)) return;
     const day = String(row.date || '').split('T')[0];
     if (!day) return;
     const list = byEvent.get(row.event_id) ?? [];

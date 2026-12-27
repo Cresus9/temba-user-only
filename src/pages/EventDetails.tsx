@@ -38,7 +38,7 @@ import { DetailHeroPrice } from '../components/events/EventCardPrice';
 import AppBand from '../components/design/AppBand';
 import OpenInAppBanner from '../components/events/OpenInAppBanner';
 import { useEventSchedule } from '../hooks/useEventSchedule';
-import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, isWithinListingWindow, spanFor, spanFromDateRows } from '../utils/eventDisplay';
+import { cityKey, cityName, dedupeEvents, eventBadges, isPastSpan, isEventDayBookable, spanFor, spanFromDateRows } from '../utils/eventDisplay';
 import { formatShowtime, formatShowtimeList, groupSlotsByDay, hasMultipleShowtimes, upcomingSlots } from '../utils/seanceSchedule';
 import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
@@ -193,7 +193,18 @@ async function fetchEventDates(eventId: string): Promise<EventDate[]> {
       allDates?.filter(d => d.status && d.status.toLowerCase() === 'active') || [];
   }
 
-  return datesData ?? [];
+  // Days closed automatically at 04:00 the next morning are COMPLETED. They are not
+  // bookable, but they keep the event's real final day for the 10:00 "past" cutoff.
+  const { data: closedDates } = await supabase
+    .from('event_dates')
+    .select('id, date, start_time, end_time, status, capacity, tickets_sold')
+    .eq('event_id', eventId)
+    .ilike('status', 'completed')
+    .order('date', { ascending: true });
+  const known = new Set((datesData ?? []).map(d => d.id));
+  const closed = (closedDates || []).filter(d => !known.has(d.id));
+
+  return [...(datesData ?? []), ...closed].sort((a, b) => String(a.date).localeCompare(String(b.date)));
 }
 
 export default function EventDetails() {
@@ -320,7 +331,7 @@ export default function EventDetails() {
         if (cancelled) return;
         // Unknown or unpublished: show the real 404 page (noindex) on this URL
         // instead of bouncing to /events, which Google reads as a soft 404.
-        if (!data || (data.status !== 'PUBLISHED' && !user)) {
+        if (!data || (data.status !== 'PUBLISHED' && data.status !== 'COMPLETED' && !user)) {
           setEvent(null);
           setMissing(true);
           setLoading(false);
@@ -536,7 +547,7 @@ export default function EventDetails() {
     : [];
   const kindLabel = kind === 'concert' ? 'Concert' : kind === 'festival' ? 'Festival' : kind === 'cinema' ? 'Cinéma' : event.is_permanent ? 'Attraction' : '';
   const cinemaUpcoming = (cinema?.seances ?? [])
-    .filter((row) => row.state !== 'past' && isWithinListingWindow(row.date, new Date(), row.start_time, row.end_time, event.timezone))
+    .filter((row) => row.state !== 'past' && isEventDayBookable(row.date, new Date(), event.timezone))
     .map((row) => ({ id: row.id, date: row.date, start_time: row.start_time, end_time: row.end_time }));
   const visibleDates = cinemaUpcoming.length ? cinemaUpcoming : upcomingSlots(eventDates, new Date(), event.timezone);
   const scheduleDates = visibleDates.length ? visibleDates : eventDates;

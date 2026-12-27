@@ -74,11 +74,11 @@ function renderPanel(ticketTypes: TicketType[]) {
   );
 }
 
-describe('EventTicketPanel — only Day 2 still upcoming (Day 1 past its 12h grace)', () => {
+describe('EventTicketPanel — only Day 2 still upcoming (Day 1 closed at 04:00)', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
     vi.useFakeTimers({ toFake: ['Date'] });
-    // Day 1 ends 27 Dec 02:00 + 12h grace = 27 Dec 14:00. Day 2 is still upcoming.
+    // Day 1 (26 Dec) closes 27 Dec 04:00. Day 2 is still upcoming.
     vi.setSystemTime(new Date('2026-12-27T16:40:00Z'));
   });
   afterEach(() => {

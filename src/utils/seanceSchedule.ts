@@ -3,7 +3,7 @@
  * Calendar days stay YYYY-MM-DD and are never parsed with `new Date("YYYY-MM-DD")`.
  */
 import { formatEventTime } from './formatters';
-import { isWithinListingWindow, ymd } from './eventDisplay';
+import { isEventDayBookable, ymd } from './eventDisplay';
 
 export interface ScheduleSlot {
   id: string;
@@ -26,16 +26,17 @@ export function isSlotSoldOut(row: ScheduleSlot): boolean {
   return false;
 }
 
-/** Past = outside the same 12h listing window used on public listings. */
+/** Past = at or after 04:00 local time the morning after the slot's day. */
 export function isSlotPast(row: ScheduleSlot, now: Date | string = new Date(), timeZone?: string | null): boolean {
-  return !isWithinListingWindow(slotDay(row), now, row.start_time, row.end_time, timeZone);
+  if (String(row.status || '').trim().toLowerCase() === 'completed') return true;
+  return !isEventDayBookable(slotDay(row), now, timeZone);
 }
 
 export function isSlotUnavailable(row: ScheduleSlot, now: Date | string = new Date()): boolean {
   return isSlotSoldOut(row) || isSlotPast(row, now);
 }
 
-/** Upcoming séances, including sold-out ones still inside the listing window. Past rows drop out. */
+/** Upcoming séances, including sold-out ones, until 04:00 local the next morning. Past rows drop out. */
 export function upcomingSlots<T extends ScheduleSlot>(rows: T[], now: Date | string = new Date(), timeZone?: string | null): T[] {
   return rows.filter((row) => !isSlotPast(row, now, timeZone));
 }

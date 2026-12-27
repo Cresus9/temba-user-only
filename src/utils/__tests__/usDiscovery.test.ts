@@ -61,17 +61,20 @@ describe('event-timezone today', () => {
   it('keeps a New York evening event listed after Ouagadougou midnight', () => {
     const ny = spanFor(ev({ date: '2026-12-27', time: '21:00', timezone: 'America/New_York' }));
     const ouaga = spanFor(ev({ date: '2026-12-27', time: '21:00' }));
-    // No end_time: listed until 12:00 the next day, on the event's own clock.
+    // Listed until 10:00 the next day, on the event's own clock.
     expect(listingClosesAt(ny.max, ny.startTime, ny.endTime, ny.timeZone)?.toISOString()).toBe('2026-12-28T17:00:00.000Z');
     expect(listingClosesAt(ouaga.max, ouaga.startTime, ouaga.endTime, ouaga.timeZone)?.toISOString()).toBe('2026-12-28T12:00:00.000Z');
     expect(isPastSpan(ny, new Date('2026-12-28T13:00:00Z'))).toBe(false);
+    expect(isPastSpan(ny, new Date('2026-12-28T15:00:00Z'))).toBe(true);
+    expect(isPastSpan(ouaga, new Date('2026-12-28T09:59:00Z'))).toBe(false);
+    expect(isPastSpan(ouaga, new Date('2026-12-28T10:00:00Z'))).toBe(true);
     expect(isPastSpan(ouaga, new Date('2026-12-28T13:00:00Z'))).toBe(true);
   });
 
-  it('keeps the existing Ouagadougou listing window (12:00 next day)', () => {
+  it('moves Ouagadougou events to past at 10:00 the next day', () => {
     const span = spanFor(ev({ date: '2026-12-20', timezone: 'Africa/Ouagadougou' }));
-    expect(isPastSpan(span, new Date('2026-12-21T11:59:00Z'))).toBe(false);
-    expect(isPastSpan(span, new Date('2026-12-21T12:00:00Z'))).toBe(true);
+    expect(isPastSpan(span, new Date('2026-12-21T09:59:00Z'))).toBe(false);
+    expect(isPastSpan(span, new Date('2026-12-21T10:00:00Z'))).toBe(true);
   });
 });
 

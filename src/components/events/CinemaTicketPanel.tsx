@@ -5,7 +5,7 @@ import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { useMetaAddToCart } from '../../hooks/useMetaAddToCart';
 import { calendarDayInZone } from '../../utils/formatters';
-import { isWithinListingWindow } from '../../utils/eventDisplay';
+import { isEventDayBookable } from '../../utils/eventDisplay';
 import { MULTI_DATE_CART, buildLineAllocations } from '../../utils/lineAllocations';
 import { formatShowtime } from '../../utils/seanceSchedule';
 import {
@@ -39,9 +39,9 @@ function onSale(ticket: TicketType) {
     && Number(ticket.available) > 0 && ticket.is_paused !== true;
 }
 
-function cinemaVisible(seance: Seance, now: Date) {
+function cinemaVisible(seance: Seance, now: Date, timeZone?: string | null) {
   if (seance.state === 'past') return false;
-  return isWithinListingWindow(seance.date, now, seance.start_time, seance.end_time);
+  return isEventDayBookable(seance.date, now, timeZone);
 }
 
 /** Film page ticket panel: date strip, séances of the day, then tickets at the séance price. */
@@ -65,7 +65,7 @@ export default function CinemaTicketPanel({
   // Ticket step rows: on-sale types, or (sales off) every priced type so the flow stays visible.
   const rows = salesOpen ? selling : types.filter((t) => Number(t.price) > 0);
   const stepRef = useRef<HTMLDivElement>(null);
-  const visibleSeances = useMemo(() => seances.filter((s) => cinemaVisible(s, now)), [seances, now]);
+  const visibleSeances = useMemo(() => seances.filter((s) => cinemaVisible(s, now, event.timezone)), [seances, now]);
   const days = useMemo(() => seanceDays(visibleSeances), [visibleSeances]);
   const firstDay = useMemo(
     () => days.find((d) => seancesOn(visibleSeances, d).some(isBookable)) || days.find((d) => d >= today) || days[0] || today,

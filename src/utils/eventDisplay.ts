@@ -82,9 +82,19 @@ export function spanFor(event: Event, extra?: ScheduleSpan | null): ScheduleSpan
   };
 }
 
-/** Build a span from ACTIVE `event_dates` rows, attaching the final day's clocks. */
+/**
+ * Rows that belong to the event's schedule span. COMPLETED days (auto-closed at
+ * 04:00 the next morning) still count, so a multi-day event keeps its real final
+ * day until it moves to past at 10:00 the next morning. Cancelled days do not.
+ */
+export function isScheduleEventDate(status?: string | null): boolean {
+  if (isActiveEventDate(status)) return true;
+  return String(status).trim().toLowerCase() === 'completed';
+}
+
+/** Build a span from the event's `event_dates` rows, attaching the final day's clocks. */
 export function spanFromDateRows(event: Event, rows: ScheduleDateRow[] | null | undefined): ScheduleSpan {
-  const active = (rows ?? []).filter((row) => isActiveEventDate(row.status) && ymd(row.date));
+  const active = (rows ?? []).filter((row) => isScheduleEventDate(row.status) && ymd(row.date));
   const dates = active.map((row) => ymd(row.date));
   const span = spanFor(event, dates.length ? { dates, min: '', max: '' } : null);
   const finalRow = [...active]
@@ -218,13 +228,13 @@ export function isWithinListingWindow(
 }
 
 /**
- * An event stays listed and purchasable until 12 hours after its final end.
- * Single-day without `end_time`: through 12:00 the next Ouagadougou day.
- * Multi-day: measured from span.max (latest active event_dates day, or events.date).
+ * An event stays listed until 10:00 local time the day after its final day
+ * (span.max = latest event_dates day, or events.date), in the event's timezone.
+ * Purchases close earlier: each day stops being bookable at 04:00 the next morning.
  */
 export function isPastSpan(span: ScheduleSpan, now: Date | string = new Date()): boolean {
   if (!span.max) return false;
-  return !isWithinListingWindow(span.max, now, span.startTime, span.endTime, span.timeZone);
+  return !isBeforeEventPastCutoff(span.max, now, span.timeZone);
 }
 
 export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boolean {
@@ -235,7 +245,52 @@ export function isLiveSpan(span: ScheduleSpan, today = calendarDayInZone()): boo
   return Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(now) && start < now && end >= now;
 }
 
-/** Still inside the 12h grace window after the final calendar day. */
+/**
+ * Each event day (`event_dates` row, or `events.date` for a single-day event)
+ * stops being bookable at 04:00 local time the next morning.
+ */
+export const EVENT_DAY_CUTOFF_HOUR = 4;
+
+/** The whole event moves to past events at 10:00 local time the day after its final day. */
+export const EVENT_PAST_CUTOFF_HOUR = 10;
+
+/** First instant an event day is no longer bookable: 04:00 local on `day + 1`. */
+export function eventDayClosesAt(day: string, timeZone?: string | null): Date | null {
+  const d = ymd(day);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return zonedInstant(addDays(d, 1), EVENT_DAY_CUTOFF_HOUR, 0, timeZone);
+}
+
+/** True while an event day can still be booked (before 04:00 local the next morning). */
+export function isEventDayBookable(
+  day: string,
+  now: Date | string = new Date(),
+  timeZone?: string | null,
+): boolean {
+  const closes = eventDayClosesAt(day, timeZone);
+  if (!closes) return true;
+  return resolveNow(now).getTime() < closes.getTime();
+}
+
+/** First instant the event moves to past: 10:00 local on `finalDay + 1`. */
+export function eventPastAt(finalDay: string, timeZone?: string | null): Date | null {
+  const d = ymd(finalDay);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return zonedInstant(addDays(d, 1), EVENT_PAST_CUTOFF_HOUR, 0, timeZone);
+}
+
+/** True while `now` is before 10:00 local on the day after `finalDay`. */
+export function isBeforeEventPastCutoff(
+  finalDay: string,
+  now: Date | string = new Date(),
+  timeZone?: string | null,
+): boolean {
+  const at = eventPastAt(finalDay, timeZone);
+  if (!at) return true;
+  return resolveNow(now).getTime() < at.getTime();
+}
+
+/** Still listed after the final calendar day but before 10:00 local the next morning. */
 export function isGraceSpan(span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): boolean {
   if (!span.max || !today) return false;
   return span.max < today && !isPastSpan(span, now);

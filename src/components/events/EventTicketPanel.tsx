@@ -9,7 +9,7 @@ import { withEffectivePrices, type EffectivePrice } from '../../utils/effectiveP
 import type { Event, TicketType } from '../../types/event';
 import { useFeeCalculation } from '../../hooks/useFeeCalculation';
 import { formatCurrency, formatCalendarDate, calendarDayInZone, formatEventTime } from '../../utils/formatters';
-import { addDays, isWithinListingWindow, ymd } from '../../utils/eventDisplay';
+import { addDays, isEventDayBookable, ymd } from '../../utils/eventDisplay';
 import VisitDateCalendar from '../venue/VisitDateCalendar';
 import { MULTI_DATE_CART, buildLineAllocations, type LineAllocation } from '../../utils/lineAllocations';
 import { dropIncompatibleQty, hasDateScopedTiers, needsPerDateLists, tiersForDate } from '../../utils/perDateTiers';
@@ -99,11 +99,13 @@ function finalPanelDate(dates: PanelDate[]): PanelDate | null {
 
 export function ticketMode(event: Event, dates: PanelDate[], now: Date | string = new Date()): Mode {
   const types = event.ticket_types ?? [];
+  if (!event.is_permanent && String(event.status || '').toUpperCase() === 'COMPLETED') return 'ended';
   const last = finalPanelDate(dates);
   const lastDay = last ? dateIso(last) : ymd(event.date);
   const startTime = last?.start_time || event.time;
   const endTime = last?.end_time;
-  if (!event.is_permanent && lastDay && !isWithinListingWindow(lastDay, now, startTime, endTime, event.timezone)) return 'ended';
+  // Sales close at 04:00 local the morning after the final day (the event moves to past at 10:00).
+  if (!event.is_permanent && lastDay && !isEventDayBookable(lastDay, now, event.timezone)) return 'ended';
   if (event.is_permanent) {
     if (types.some(onSale)) return 'date';
     if (types.some(paid)) return 'soon';
