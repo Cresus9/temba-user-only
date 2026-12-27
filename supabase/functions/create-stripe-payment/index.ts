@@ -7,6 +7,13 @@ import { checkLineAllocations, isUuid } from "../_shared/ticketLines.ts";
 import { attachAttributionCode, buyerIdFromAuthHeader, candidateAttributionCode, parseAttributionCapturedAt, parseAttributionEventId, readGuestToken } from "../_shared/attribution.ts";
 import { cancelRefusedOrder, holdOrderTickets, releaseOrderTickets } from "../_shared/ticketHolds.ts";
 import { creditsFromPayload, releaseOrderCredits, reserveOrderCredits } from "../_shared/orderCredits.ts";
+import {
+  checkStripePaymentCurrency,
+  computeOrderTicketTotal,
+  normalizeCurrency,
+  toMajorUnits,
+  type TicketPricing,
+} from "./currencyGuard.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -423,6 +430,128 @@ Deno.serve(async (req) => {
       creditsDb = supabase;
     }
 
+    // Server-side currency + amount guard.
+    // The event currency (events.currency) is authoritative. Non-XOF events (USD, ...) must be
+    // paid in that currency for the real order total; XOF keeps the live flow and only refuses
+    // spoofed currencies or amounts clearly below the order.
+    let guardedEventCurrency = "XOF";
+    {
+      const refuse = async (status: number, code: string, error: string) => {
+        if (creditsOrderId && creditsDb) await releaseOrderCredits(creditsDb, creditsOrderId);
+        creditsOrderId = null;
+        if (heldOrderId && heldDb) await releaseOrderTickets(heldDb, heldOrderId);
+        heldOrderId = null;
+        if (createdHere) await cancelRefusedOrder(supabase, finalOrderId);
+        console.warn("create-stripe-payment refused:", code, { event_id, order_id: finalOrderId });
+        return new Response(
+          JSON.stringify({ error, code, orderId: finalOrderId ?? null }),
+          { status, headers: cors },
+        );
+      };
+
+      const { data: guardEvent, error: guardEventErr } = await supabase
+        .from("events")
+        .select("id, currency")
+        .eq("id", event_id)
+        .maybeSingle();
+      if (guardEventErr || !guardEvent) {
+        return await refuse(400, "EVENT_NOT_FOUND", "Événement introuvable.");
+      }
+      guardedEventCurrency = normalizeCurrency(guardEvent.currency);
+
+      let guardOrder: any = null;
+      if (finalOrderId) {
+        const { data } = await supabase
+          .from("orders")
+          .select("id, event_id, total, status, ticket_quantities, event_date_id, line_allocations, addons_total")
+          .eq("id", finalOrderId)
+          .maybeSingle();
+        guardOrder = data ?? null;
+      }
+      const orderFound = Boolean(guardOrder && String(guardOrder.event_id) === String(event_id));
+
+      let expectedMajor: number | null = null;
+      const alternateExpectedMajor: number[] = [];
+      if (orderFound) {
+        const quantities = (guardOrder.ticket_quantities ?? {}) as Record<string, unknown>;
+        const ids = Object.keys(quantities).filter((id) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+        );
+        const pricing = new Map<string, TicketPricing>();
+        if (ids.length > 0) {
+          const [{ data: types }, { data: overrides }, { data: tiers }] = await Promise.all([
+            supabase.from("ticket_types").select("id, price").in("id", ids),
+            supabase.from("event_date_ticket_prices").select("ticket_type_id, event_date_id, price").in("ticket_type_id", ids),
+            supabase.from("ticket_price_tiers").select("id, ticket_type_id, price, starts_at, ends_at, status, created_at").in("ticket_type_id", ids),
+          ]);
+          for (const t of types ?? []) {
+            pricing.set(String(t.id).toLowerCase(), { basePrice: Number(t.price) || 0, dateOverrides: new Map(), tiers: [] });
+          }
+          for (const o of overrides ?? []) {
+            pricing.get(String(o.ticket_type_id).toLowerCase())?.dateOverrides.set(String(o.event_date_id).toLowerCase(), Number(o.price) || 0);
+          }
+          for (const t of tiers ?? []) {
+            pricing.get(String(t.ticket_type_id).toLowerCase())?.tiers.push(t);
+          }
+        }
+        const ticketsMajor = ids.length > 0 && pricing.size > 0
+          ? computeOrderTicketTotal(guardOrder, pricing, new Date(), guardedEventCurrency !== "XOF")
+          : Number(guardOrder.total) || 0;
+
+        // Buyer service fees, same rules as the apps (0 today: buyer fees are off).
+        let buyerFee = 0;
+        if (ids.length > 0) {
+          const selections = ids.map((id) => ({
+            ticket_type_id: id,
+            quantity: Number(quantities[id]) || 0,
+            price: pricing.get(id.toLowerCase())?.basePrice ?? 0,
+          }));
+          const { data: fee, error: feeErr } = await supabase.rpc("_buyer_service_fee", {
+            p_event_id: event_id,
+            p_selections: selections,
+          });
+          if (!feeErr && Number.isFinite(Number(fee))) buyerFee = Number(fee);
+        }
+        const addons = Number(guardOrder.addons_total) || 0;
+
+        // Wallet credits actually held by the server for this order.
+        let heldCredits = 0;
+        if (creditsMajor > 0) {
+          const { data: reserved } = await supabase
+            .from("credit_transactions")
+            .select("amount")
+            .eq("reference_id", finalOrderId)
+            .eq("type", "reserved")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          heldCredits = reserved ? Math.abs(Number(reserved.amount) || 0) : 0;
+        }
+
+        expectedMajor = Math.max(0, ticketsMajor + buyerFee + addons - heldCredits);
+        const orderTotal = Number(guardOrder.total);
+        if (Number.isFinite(orderTotal)) {
+          alternateExpectedMajor.push(Math.max(0, orderTotal + buyerFee + addons - heldCredits));
+        }
+      }
+
+      const verdict = checkStripePaymentCurrency({
+        eventCurrency: guardedEventCurrency,
+        mode: isSimpleMode ? "simple" : "advanced",
+        requestedCurrency: currency,
+        displayCurrency: finalDisplayCurrency,
+        chargeCurrency: finalChargeCurrency,
+        displayAmountMinor: finalDisplayAmount,
+        chargeAmountMinor: finalChargeAmount,
+        expectedMajor,
+        alternateExpectedMajor,
+        orderFound,
+      });
+      if (!verdict.ok) {
+        return await refuse(verdict.status, verdict.code, verdict.error);
+      }
+    }
+
     // Initialize Stripe
     const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, { 
       apiVersion: "2024-06-20" 
@@ -467,8 +596,9 @@ Deno.serve(async (req) => {
         order_id: finalOrderId ?? null, // ✅ FIXED: Use finalOrderId (created or provided)
         token: paymentToken,
         
-        // Legacy fields (for backward compatibility)
-        amount: finalDisplayAmount,
+        // Legacy fields (for backward compatibility). payments.amount is in major units
+        // (XOF: whole F CFA, unchanged; USD: dollars, while display_amount_minor keeps the cents).
+        amount: guardedEventCurrency === "XOF" ? finalDisplayAmount : toMajorUnits(finalDisplayAmount, finalDisplayCurrency),
         currency: finalDisplayCurrency,
         
         // New FX tracking fields
