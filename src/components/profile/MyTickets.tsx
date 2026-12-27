@@ -160,7 +160,8 @@ export default function MyTickets() {
           console.log('Free ticket found:', { ticket_id: ticket.id, payment_method: ticket.order?.payment_method });
           return true; // Show free tickets regardless of event status
         }
-        return ticket.event.status === 'PUBLISHED';
+        // COMPLETED events (auto-moved to past) keep their buyers' tickets visible.
+        return ticket.event.status === 'PUBLISHED' || ticket.event.status === 'COMPLETED';
       });
 
       console.log('Filtered tickets:', {

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
 import { parseLocalDate } from '../../utils/formatters';
-import { isWithinListingWindow } from '../../utils/eventDisplay';
+import { isBeforeEventPastCutoff } from '../../utils/eventDisplay';
 import { countryFlag, shortPlace } from '../../utils/eventGeo';
 import OptimizedImage from '../../components/common/Image';
 import PageSEO from '../../components/SEO/PageSEO';
@@ -143,7 +143,8 @@ export default function OrganizerProfile() {
         .from('events')
         .select('id, slug, title, date, time, location, image_url, price, currency, timezone, status, tickets_sold, capacity')
         .eq('organizer_id', org.organizer_id)
-        .eq('status', 'PUBLISHED')
+        // COMPLETED = moved to past automatically at 10:00 the day after the final day.
+        .in('status', ['PUBLISHED', 'COMPLETED'])
         .order('date', { ascending: true });
 
       setEvents(eventsData || []);
@@ -156,9 +157,9 @@ export default function OrganizerProfile() {
 
   const now = new Date();
 
-  const upcomingEvents = events.filter(e => isWithinListingWindow(e.date, now, e.time, null, e.timezone));
+  const upcomingEvents = events.filter(e => isBeforeEventPastCutoff(e.date, now, e.timezone));
 
-  const pastEvents = events.filter(e => !isWithinListingWindow(e.date, now, e.time, null, e.timezone)).reverse();
+  const pastEvents = events.filter(e => !isBeforeEventPastCutoff(e.date, now, e.timezone)).reverse();
 
   const shownEvents = tab === 'upcoming' ? upcomingEvents : pastEvents;
 

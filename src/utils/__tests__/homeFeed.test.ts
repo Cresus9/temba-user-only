@@ -61,12 +61,12 @@ describe('onlyFeaturedEvents', () => {
     expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-20', 23, 59)).map((row) => row.id)).toEqual(['today']);
   });
 
-  it('keeps a featured event through 11:59 the next day and drops it at 12:01', () => {
+  it('keeps a featured event through 09:59 the next day and drops it at 10:00', () => {
     const featured = event({ id: 'yesterday', featured: true, date: '2026-12-20' });
     const spans = new Map([[featured.id, spanFor(featured)]]);
     expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 0, 5)).map((row) => row.id)).toEqual(['yesterday']);
-    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 11, 59)).map((row) => row.id)).toEqual(['yesterday']);
-    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 12, 1))).toEqual([]);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 9, 59)).map((row) => row.id)).toEqual(['yesterday']);
+    expect(onlyFeaturedEvents([featured], spans, ouagaInstant('2026-12-21', 10, 0))).toEqual([]);
   });
 });
 
@@ -93,7 +93,7 @@ describe('selectHomeHeroEvents', () => {
     expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-20', 21, 0)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
   });
 
-  it('keeps the multi-day featured event on the hero during the 12h window after its final date', () => {
+  it('keeps the multi-day featured event on the hero until 10:00 the morning after its final date', () => {
     const zone1 = event({
       id: 'zone1',
       featured: true,
@@ -111,8 +111,8 @@ describe('selectHomeHeroEvents', () => {
       [bobo.id, spanFor(bobo)],
     ]);
     expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 0, 5)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
-    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 11, 59)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
-    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 12, 1)).map((row) => row.id)).toEqual(['bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 9, 59)).map((row) => row.id)).toEqual(['zone1', 'bobo']);
+    expect(selectHomeHeroEvents([bobo], [zone1], [], spans, ouagaInstant('2026-12-21', 10, 0)).map((row) => row.id)).toEqual(['bobo']);
   });
 
   it('keeps a featured single-day event on the hero on its event day', () => {

@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { MapPin, Calendar, ArrowLeft, Tag } from 'lucide-react';
 import { supabase } from '../../lib/supabase-client';
 import { formatCurrency } from '../../utils/formatters';
-import { isWithinListingWindow } from '../../utils/eventDisplay';
+import { isBeforeEventPastCutoff } from '../../utils/eventDisplay';
 import PageSEO from '../../components/SEO/PageSEO';
 import { eventPublicPath } from '../../utils/eventPath';
 import { shortPlace } from '../../utils/eventGeo';
@@ -54,7 +54,7 @@ export default function TagPage() {
         .eq('tag_id', t.id);
 
       const evts: EventCard[] = (et || [])
-        .filter((row: any) => row.events?.status === 'PUBLISHED')
+        .filter((row: any) => (row.events?.status === 'PUBLISHED' || row.events?.status === 'COMPLETED'))
         .map((row: any) => row.events);
       evts.sort((a, b) => a.date.localeCompare(b.date));
       setEvents(evts);
@@ -63,8 +63,8 @@ export default function TagPage() {
   }, [slug]);
 
   const now = new Date();
-  const upcoming = events.filter(e => isWithinListingWindow(e.date, now, undefined, undefined, e.timezone));
-  const past = events.filter(e => !isWithinListingWindow(e.date, now, undefined, undefined, e.timezone)).reverse();
+  const upcoming = events.filter(e => isBeforeEventPastCutoff(e.date, now, e.timezone));
+  const past = events.filter(e => !isBeforeEventPastCutoff(e.date, now, e.timezone)).reverse();
   const shown = tab === 'upcoming' ? upcoming : past;
 
   if (loading) return <div className="min-h-screen bg-cream bg-grain flex items-center justify-center"><div className="w-10 h-10 border-2 border-brand border-t-transparent rounded-full animate-spin" /></div>;

@@ -29,11 +29,25 @@ describe('seanceSchedule', () => {
     expect(formatShowtime('01:00')).toBe('1h00');
   });
 
-  it('hides séances once the 12h listing window closes', () => {
+  it('hides a day from 04:00 local the next morning', () => {
     const row = slot({ id: 'a', date: '2026-12-20', start_time: '18:30', end_time: '20:30' });
-    expect(isSlotPast(row, ouagaInstant('2026-12-21', 8, 29))).toBe(false);
-    expect(isSlotPast(row, ouagaInstant('2026-12-21', 8, 30))).toBe(true);
-    expect(upcomingSlots([row], ouagaInstant('2026-12-21', 8, 30))).toEqual([]);
+    expect(isSlotPast(row, ouagaInstant('2026-12-21', 3, 59))).toBe(false);
+    expect(isSlotPast(row, ouagaInstant('2026-12-21', 4, 0))).toBe(true);
+    expect(upcomingSlots([row], ouagaInstant('2026-12-21', 4, 0))).toEqual([]);
+  });
+
+  it('applies the 04:00 cutoff in the event timezone (America/New_York)', () => {
+    const row = slot({ id: 'ny', date: '2026-12-20', start_time: '20:00' });
+    expect(isSlotPast(row, new Date('2026-12-21T08:59:00Z'), 'America/New_York')).toBe(false);
+    expect(isSlotPast(row, new Date('2026-12-21T09:00:00Z'), 'America/New_York')).toBe(true);
+    const summer = slot({ id: 'nys', date: '2026-07-10', start_time: '20:00' });
+    expect(isSlotPast(summer, new Date('2026-07-11T07:59:00Z'), 'America/New_York')).toBe(false);
+    expect(isSlotPast(summer, new Date('2026-07-11T08:00:00Z'), 'America/New_York')).toBe(true);
+  });
+
+  it('treats a COMPLETED day as past', () => {
+    const row = slot({ id: 'c', date: '2026-12-27', start_time: '16:00', status: 'COMPLETED' });
+    expect(isSlotPast(row, ouagaInstant('2026-12-27', 18, 0))).toBe(true);
   });
 
   it('groups cinema séances by day and detects multi-showtime days', () => {
