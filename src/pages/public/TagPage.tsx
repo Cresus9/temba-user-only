@@ -25,6 +25,7 @@ interface EventCard {
   image_url: string | null;
   price: number;
   currency: string;
+  timezone?: string | null;
   slug?: string | null;
 }
 
@@ -49,7 +50,7 @@ export default function TagPage() {
 
       const { data: et } = await supabase
         .from('event_tags')
-        .select('events(id, slug, title, date, location, image_url, price, currency, status)')
+        .select('events(id, slug, title, date, location, image_url, price, currency, timezone, status)')
         .eq('tag_id', t.id);
 
       const evts: EventCard[] = (et || [])
@@ -62,8 +63,8 @@ export default function TagPage() {
   }, [slug]);
 
   const now = new Date();
-  const upcoming = events.filter(e => isWithinListingWindow(e.date, now));
-  const past = events.filter(e => !isWithinListingWindow(e.date, now)).reverse();
+  const upcoming = events.filter(e => isWithinListingWindow(e.date, now, undefined, undefined, e.timezone));
+  const past = events.filter(e => !isWithinListingWindow(e.date, now, undefined, undefined, e.timezone)).reverse();
   const shown = tab === 'upcoming' ? upcoming : past;
 
   if (loading) return <div className="min-h-screen bg-cream bg-grain flex items-center justify-center"><div className="w-10 h-10 border-2 border-brand border-t-transparent rounded-full animate-spin" /></div>;

@@ -1,4 +1,4 @@
-import { FormEvent, type UIEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, type UIEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -36,6 +36,15 @@ import { dedupeEvents } from '../utils/eventDisplay';
 import { selectHomeHeroEvents } from '../utils/homeFeed';
 import FlyerFrame from '../components/events/FlyerFrame';
 import { useTx } from '../context/TranslationContext';
+import {
+  ALL_CITIES,
+  browserTimeZone,
+  hasNewYorkEvents,
+  homeCityOptions,
+  readSavedHomeCity,
+  resolveInitialHomeCity,
+  saveHomeCity,
+} from '../utils/homeCity';
 const CHIP = [
   { kind: 'concert' as const, label: 'Concerts', icon: MusicNotes, to: '/events?category=concerts' },
   { kind: 'festival' as const, label: 'Festivals', icon: Confetti, to: '/events?category=festivals' },
@@ -48,15 +57,21 @@ export default function Home() {
   const navigate = useNavigate();
   const { filteredEvents, loading } = useEvents();
   const { spans, kinds, permanent, running, ready } = useEventSchedule(filteredEvents ?? []);
+  // Saved manual pick wins; US-timezone visitors get New York (or all cities when none
+  // are listed yet); everyone else keeps Ouagadougou.
+  const [savedCity] = useState(() => readSavedHomeCity());
+  const [visitorTimeZone] = useState(() => browserTimeZone());
+  const initialCity = resolveInitialHomeCity({ saved: savedCity, timeZone: visitorTimeZone, eventsLoaded: false, hasNewYork: false });
   const [filters, setFilters] = useState<QuickFilterState>({
-    city: 'Ouagadougou',
+    city: initialCity,
     tonight: false,
     weekend: false,
     free: false,
   });
 
   const [query, setQuery] = useState('');
-  const [where, setWhere] = useState('Ouagadougou');
+  const [where, setWhere] = useState(initialCity === ALL_CITIES ? '' : initialCity);
+  const cityTouched = useRef(false);
   const [when, setWhen] = useState('');
   const [slide, setSlide] = useState(0);
   const featuredScroller = useRef<HTMLDivElement>(null);
@@ -64,12 +79,33 @@ export default function Home() {
     when === 'today' ? tx('Ce soir') : when === 'weekend' ? tx('Ce week-end') : when === 'week' ? tx('Cette semaine') : tx('Toutes les dates');
 
   const cities = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(['New York']);
     (filteredEvents ?? []).forEach((event) => {
       if (event.city) set.add(event.city);
     });
     return [...set].sort((a, b) => a.localeCompare(b, 'fr'));
   }, [filteredEvents]);
+
+  const eventsLoaded = !loading && filteredEvents != null;
+  const newYorkListed = useMemo(() => hasNewYorkEvents(filteredEvents ?? []), [filteredEvents]);
+  useEffect(() => {
+    if (savedCity || cityTouched.current || !eventsLoaded) return;
+    const next = resolveInitialHomeCity({ saved: null, timeZone: visitorTimeZone, eventsLoaded: true, hasNewYork: newYorkListed });
+    setFilters((prev) => (prev.city === next ? prev : { ...prev, city: next }));
+    setWhere(next === ALL_CITIES ? '' : next);
+  }, [savedCity, visitorTimeZone, eventsLoaded, newYorkListed]);
+
+  const cityOptions = useMemo(() => homeCityOptions(filteredEvents ?? []), [filteredEvents]);
+  const pickCity = (city: string) => {
+    cityTouched.current = true;
+    setFilters((prev) => ({ ...prev, city }));
+    saveHomeCity(city);
+  };
+  const pickWhere = (city: string) => {
+    cityTouched.current = true;
+    setWhere(city);
+    saveHomeCity(city || ALL_CITIES);
+  };
 
   const onSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -160,7 +196,7 @@ export default function Home() {
                   <select
                     aria-label={tx("Ville")}
                     value={where}
-                    onChange={(e) => setWhere(e.target.value)}
+                    onChange={(e) => pickWhere(e.target.value)}
                     className="absolute inset-0 cursor-pointer appearance-none opacity-0"
                   >
                     <option value="">{tx("Toutes les villes")}</option>
@@ -203,7 +239,7 @@ export default function Home() {
                 <span className="block text-[12px] font-semibold text-ink-3">{tx("Où")}</span>
                 <select
                   value={where}
-                  onChange={(e) => setWhere(e.target.value)}
+                  onChange={(e) => pickWhere(e.target.value)}
                   className="mt-0.5 w-full appearance-none bg-transparent pr-6 text-[15px] font-medium focus:outline-none"
                 >
                   <option value="">{tx("Toutes les villes")}</option>
@@ -296,8 +332,8 @@ export default function Home() {
       <div className="sticky top-14 z-40 border-b border-line bg-white lg:top-[72px]">
         <div className="flex h-[72px] min-w-0 items-center gap-2.5 overflow-x-auto overscroll-x-contain px-5 min-[1280px]:px-16 min-[1440px]:px-20 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden">
           <label className="hidden h-[42px] shrink-0 items-center gap-1.5 rounded-[10px] border border-line px-3 text-[14.5px] font-semibold md:inline-flex">
-            <select aria-label={tx("Ville")} value={filters.city} onChange={(event) => setFilters({ ...filters, city: event.target.value })} className="appearance-none bg-transparent pr-4 focus:outline-none">
-              {['Ouagadougou', 'Bobo-Dioulasso', 'Abidjan', 'Toutes les villes'].map((city) => <option key={city} value={city}>{tx(city)}</option>)}
+            <select aria-label={tx("Ville")} value={filters.city} onChange={(event) => pickCity(event.target.value)} className="appearance-none bg-transparent pr-4 focus:outline-none">
+              {cityOptions.map((city) => <option key={city}>{tx(city)}</option>)}
             </select>
             <CaretDown size={13} weight="bold" />
           </label>

@@ -45,6 +45,7 @@ interface EventCard {
   image_url: string | null;
   price: number;
   currency: string;
+  timezone?: string | null;
   status: string;
   tickets_sold: number;
   capacity: number;
@@ -140,7 +141,7 @@ export default function OrganizerProfile() {
       // Fetch all events for this organizer
       const { data: eventsData } = await supabase
         .from('events')
-        .select('id, slug, title, date, time, location, image_url, price, currency, status, tickets_sold, capacity')
+        .select('id, slug, title, date, time, location, image_url, price, currency, timezone, status, tickets_sold, capacity')
         .eq('organizer_id', org.organizer_id)
         .eq('status', 'PUBLISHED')
         .order('date', { ascending: true });
@@ -155,9 +156,9 @@ export default function OrganizerProfile() {
 
   const now = new Date();
 
-  const upcomingEvents = events.filter(e => isWithinListingWindow(e.date, now, e.time, null));
+  const upcomingEvents = events.filter(e => isWithinListingWindow(e.date, now, e.time, null, e.timezone));
 
-  const pastEvents = events.filter(e => !isWithinListingWindow(e.date, now, e.time, null)).reverse();
+  const pastEvents = events.filter(e => !isWithinListingWindow(e.date, now, e.time, null, e.timezone)).reverse();
 
   const shownEvents = tab === 'upcoming' ? upcomingEvents : pastEvents;
 

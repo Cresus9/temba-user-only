@@ -5,6 +5,7 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "npm:pdf-lib@1.17.1";
 import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
 import QRCode from "npm:qrcode@1.5.4";
+import { formatTicketMoney } from "./ticketLocale.ts";
 
 const MM = 2.83465;
 const PAGE_W = 105 * MM;
@@ -95,6 +96,8 @@ export interface PdfTicketInput {
   buyerName?: string | null;
   orderRef: string;
   tickets: PdfTicket[];
+  /** Event currency (`events.currency`). Missing / XOF → FCFA, exactly as before. */
+  currency?: string | null;
 }
 
 export interface PdfAssets {
@@ -107,13 +110,6 @@ export interface PdfAssets {
   symbol: Uint8Array;
 }
 
-function fcfa(amount: number) {
-  const n = Math.round(Number(amount) || 0);
-  const formatted = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
-    .format(n)
-    .replace(/[\u00a0\u202f]/g, "\u202f");
-  return `${formatted}\u00a0FCFA`;
-}
 
 function wrap(text: string, font: PDFFont, size: number, max: number) {
   const words = text.split(/\s+/);
@@ -262,7 +258,7 @@ export async function buildTicketPdf(input: PdfTicketInput, assets: PdfAssets): 
     label("CATÉGORIE", left + 5 * MM, cursor);
     value(ticket.name.trim(), left + 5 * MM, cursor - 12);
     label("PRIX", left + 50 * MM, cursor);
-    page.drawText(fcfa(ticket.price), { x: left + 50 * MM, y: cursor - 12, size: 9.5, font: bold, color: ink });
+    page.drawText(formatTicketMoney(ticket.price, input.currency), { x: left + 50 * MM, y: cursor - 12, size: 9.5, font: bold, color: ink });
     cursor -= 8 * MM;
     label("LIEU", left + 5 * MM, cursor);
     value(input.venueLine, left + 5 * MM, cursor - 12);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Event } from '../../types/event';
 import DisplayCard from './DisplayCard';
@@ -11,6 +11,8 @@ import { calendarDayInZone, formatCalendarDate } from '../../utils/formatters';
 import {
   cityKey,
   cityName,
+  eventTimeZone,
+  eventToday,
   dedupeEvents,
   isPastSpan,
   overlaps,
@@ -34,10 +36,12 @@ function matchesCity(event: Event, city: string) {
   return cityName(cityKey(event)) === city || (event.city || '').toLowerCase() === city.toLowerCase();
 }
 
-function matchesTime(event: Event, span: ScheduleSpan, filters: QuickFilterState, today: string) {
-  if (filters.tonight) return span.dates.includes(today) || ymd(event.date) === today;
+function matchesTime(event: Event, span: ScheduleSpan, filters: QuickFilterState, today: string, now: Date) {
+  // "Ce soir" / "Ce week-end" follow the event's own calendar (Ouagadougou unless the event says otherwise).
+  const day = eventToday(event, today, now);
+  if (filters.tonight) return span.dates.includes(day) || ymd(event.date) === day;
   if (filters.weekend) {
-    const weekend = weekendBounds(today);
+    const weekend = weekendBounds(day);
     return overlaps(span, weekend.start, weekend.end);
   }
   return true;
@@ -61,11 +65,17 @@ export default function HomeRails({
   filters: QuickFilterState;
 }) {
   const tx = useTx();
-  const today = calendarDayInZone();
+  const ouagaToday = calendarDayInZone();
   const now = new Date();
+  // The day strip follows the selected city's calendar: New York when the visitor picked New York.
+  const today = filters.city === 'New York' ? calendarDayInZone('America/New_York', now) : ouagaToday;
   const weekend = weekendBounds(today);
   const days = nextSevenDays(today);
   const [selectedDay, setSelectedDay] = useState(today);
+  useEffect(() => {
+    setSelectedDay((current) => (days.some((day) => day.key === current) ? current : today));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today]);
   const upcoming = dedupeEvents(events).filter((event) => {
     const span = spans.get(event.id) ?? spanFor(event);
     if (event.is_permanent) return true;
@@ -75,11 +85,14 @@ export default function HomeRails({
   const spanOf = (event: Event) => spans.get(event.id) ?? spanFor(event);
   const inView = (event: Event) => {
     if (filters.free && SHOW_FREE_FROM_ZERO_PRICE && event.price !== 0) return false;
-    return matchesTime(event, spanOf(event), filters, today);
+    return matchesTime(event, spanOf(event), filters, today, now);
   };
 
   const cityEvents = upcoming.filter((event) => matchesCity(event, filters.city) && inView(event) && !event.is_permanent);
-  const weekendEvents = cityEvents.filter((event) => overlaps(spanOf(event), weekend.start, weekend.end));
+  const weekendEvents = cityEvents.filter((event) => {
+    const bounds = eventTimeZone(event.timezone) === 'Africa/Ouagadougou' ? weekend : weekendBounds(eventToday(event, today, now));
+    return overlaps(spanOf(event), bounds.start, bounds.end);
+  });
   const used = new Set(weekendEvents.map((event) => event.id));
   const concerts = cityEvents.filter((event) => kinds.get(event.id) === 'concert' && !used.has(event.id));
   concerts.forEach((event) => used.add(event.id));

@@ -56,7 +56,7 @@ export default function CinemaTicketPanel({
 }) {
   const tx = useTx();
   const navigate = useNavigate();
-  const today = calendarDayInZone(TZ);
+  const today = calendarDayInZone(event.timezone || TZ);
   const nowMs = Date.now();
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const types = useMemo(() => event.ticket_types ?? [], [event.ticket_types]);

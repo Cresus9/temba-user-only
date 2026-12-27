@@ -6,6 +6,7 @@
  * Pure helpers, no network (tested with vitest).
  */
 import { formatCurrency } from './formatters';
+import { roundPricePreservingCents } from './currencyAmount';
 import { promoBadge, promoEndsLabel, type PromoView } from './effectivePrice';
 
 export interface EventFromPrice {
@@ -45,8 +46,8 @@ export function normalizeEventFromPrice(raw: unknown): EventFromPrice | null {
     : 'Prévente';
   return {
     event_id: id,
-    from_price: Math.round(price),
-    from_original_price: promo ? Math.round(original as number) : null,
+    from_price: roundPricePreservingCents(price),
+    from_original_price: promo ? roundPricePreservingCents(original as number) : null,
     from_discount_percent: promo ? Math.floor(percent as number) : null,
     from_tier_label: promo ? label : null,
     promo_ends_at: promo && typeof row.promo_ends_at === 'string' ? row.promo_ends_at : null,

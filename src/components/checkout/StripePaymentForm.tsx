@@ -6,6 +6,7 @@ import { orderService } from '../../services/orderService';
 import { persistGuestWallet, realGuestEmail, resolveGuestEmail } from '../../services/guestTicketService';
 import toast from 'react-hot-toast';
 import { formatCheckoutPrice } from '../../utils/formatters';
+import { normalizeCurrencyCode, stripeSimpleModeAmount } from '../../utils/currencyAmount';
 import type { LineAllocation } from '../../utils/lineAllocations';
 import { useTx } from '../../context/TranslationContext';
 
@@ -58,6 +59,14 @@ export default function StripePaymentForm({
   const stripe = useStripe();
   const elements = useElements();
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'processing' | 'success' | 'error'>('idle');
+
+  // XOF keeps the existing FX-quote (advanced) flow. Any other currency (USD, ...) is charged
+  // natively in that currency through simple mode, never converted from XOF.
+  const chargeCurrency = normalizeCurrencyCode(currency) || 'XOF';
+  // Only an explicit non-XOF currency switches to native charging. XOF (and a missing
+  // currency, which this form always sent as 'XOF') keeps the previous behavior.
+  const isNativeCurrencyCharge = chargeCurrency !== 'XOF';
+  const activeFxQuote = isNativeCurrencyCharge ? undefined : fxQuote;
 
   const handleSubmit = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -126,7 +135,8 @@ export default function StripePaymentForm({
       let paymentResponse;
       const paymentDescription = description || `Event ticket purchase - ${eventId}`;
 
-      if (fxQuote) {
+      if (activeFxQuote) {
+        const fxQuote = activeFxQuote;
         console.log('Using FX Quote (Advanced Mode):', {
           xofAmountMinor,
           usdCents: fxQuote.usd_cents,
@@ -158,15 +168,18 @@ export default function StripePaymentForm({
           }
         );
       } else {
-        console.log('Using Simple Mode (auto-conversion):', {
-          xofAmountMinor,
-          currency: 'XOF'
+        // XOF: same payload as before (whole FCFA, currency 'XOF', amount_is_minor true).
+        // USD and other currencies: real event currency, amount in minor units (cents).
+        const simple = stripeSimpleModeAmount(xofAmountMinor, chargeCurrency);
+        console.log('Using Simple Mode:', {
+          amount: simple.amount,
+          currency: simple.currency
         });
         
         // Use simple mode with auto-conversion and order creation
         paymentResponse = await stripePaymentService.createPaymentSimple(
-          xofAmountMinor,
-          'XOF',
+          simple.amount,
+          simple.currency,
           eventId,
           {
             user_id: userId,
@@ -319,7 +332,7 @@ export default function StripePaymentForm({
                     className="text-[18px] font-bold text-ink tabular-nums tracking-tight"
                     style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
                   >
-                    {formatXOFAmount(xofAmountMinor)}
+                    {!isNativeCurrencyCharge ? formatXOFAmount(xofAmountMinor) : formatCheckoutPrice(xofAmountMinor, chargeCurrency)}
                   </span>
                 </div>
               </div>

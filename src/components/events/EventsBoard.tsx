@@ -9,6 +9,8 @@ import PromoExtras from './PromoExtras';
 import { calendarDayInZone, formatCalendarDate, formatCurrency, formatEventTime } from '../../utils/formatters';
 import {
   cityKey,
+  eventToday,
+  eventTimeZone,
   cityName,
   dedupeEvents,
   groupAgenda,
@@ -161,14 +163,17 @@ export default function EventsBoard({ events, loading, preset, hideHero = false 
     if (!event.is_permanent && isPastSpan(span, new Date(nowMs))) return false;
     if (query && !`${event.title} ${event.location} ${event.city}`.toLowerCase().includes(query)) return false;
     if (criteria.city !== 'Toutes les villes' && cityName(cityKey(event)) !== criteria.city && (event.city || '') !== criteria.city) return false;
-    const weekend = weekendBounds(today);
-    const week = thisWeekBounds(today);
+    // Date filters follow each event's own calendar day.
+    const day = eventToday(event, today, new Date(nowMs));
+    const local = eventTimeZone(event.timezone) !== 'Africa/Ouagadougou';
+    const weekend = weekendBounds(local ? day : today);
+    const week = thisWeekBounds(local ? day : today);
     const wantTonight = criteria.tonight || criteria.when === 'today';
     const wantWeekend = criteria.weekend || criteria.when === 'weekend';
-    if (wantTonight && ymd(event.date) !== today && !span.dates.includes(today)) return false;
+    if (wantTonight && ymd(event.date) !== day && !span.dates.includes(day)) return false;
     if (wantWeekend && !overlaps(span, weekend.start, weekend.end)) return false;
     if (criteria.when === 'week' && !overlaps(span, week.start, week.end)) return false;
-    if (criteria.when === 'month' && !ymd(event.date).startsWith(today.slice(0, 7))) return false;
+    if (criteria.when === 'month' && !ymd(event.date).startsWith(day.slice(0, 7))) return false;
     if (criteria.kind === 'attraction' && !event.is_permanent && kinds.get(event.id) !== 'attraction') return false;
     if (criteria.kind === 'concert' && !concertIds.has(event.id)) return false;
     if (criteria.kind && criteria.kind !== 'attraction' && criteria.kind !== 'concert' && kinds.get(event.id) !== criteria.kind) return false;

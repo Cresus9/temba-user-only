@@ -536,9 +536,9 @@ export default function EventDetails() {
     : [];
   const kindLabel = kind === 'concert' ? 'Concert' : kind === 'festival' ? 'Festival' : kind === 'cinema' ? 'Cinéma' : event.is_permanent ? 'Attraction' : '';
   const cinemaUpcoming = (cinema?.seances ?? [])
-    .filter((row) => row.state !== 'past' && isWithinListingWindow(row.date, new Date(), row.start_time, row.end_time))
+    .filter((row) => row.state !== 'past' && isWithinListingWindow(row.date, new Date(), row.start_time, row.end_time, event.timezone))
     .map((row) => ({ id: row.id, date: row.date, start_time: row.start_time, end_time: row.end_time }));
-  const visibleDates = cinemaUpcoming.length ? cinemaUpcoming : upcomingSlots(eventDates);
+  const visibleDates = cinemaUpcoming.length ? cinemaUpcoming : upcomingSlots(eventDates, new Date(), event.timezone);
   const scheduleDates = visibleDates.length ? visibleDates : eventDates;
   const daySpan = eventDaySpan({ date: event.date }, scheduleDates);
   const when = event.is_permanent
