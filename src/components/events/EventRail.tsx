@@ -40,9 +40,10 @@ export default function EventRail({
 
   return (
     <section className="max-w-full min-w-0 pt-10 md:pt-12">
-      <div className={`mb-4 flex items-end justify-between gap-4 ${TITLE}`}>
+      {/* Stays pinned just under the sticky navbar + quick filters (56px + 73px), so the heading is never sliced in half. */}
+      <div className={`sticky top-[129px] z-30 mb-4 flex items-end justify-between gap-4 bg-white pb-3 lg:top-[145px] ${TITLE}`}>
         <div className="min-w-0">
-          <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] md:text-[26px]">{tx(title)}</h2>
+          <h2 className="font-display text-[18px] font-bold tracking-[-0.02em] md:text-[26px] md:tracking-[-0.025em]">{tx(title)}</h2>
           {subtitle ? <p className="mt-1 text-[13px] text-ink-3 md:text-[14.5px]">{tx(subtitle)}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">

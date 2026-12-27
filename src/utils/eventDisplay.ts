@@ -380,6 +380,19 @@ export function whenLabel(event: Event, span: ScheduleSpan, today = calendarDayI
   return time ? `${day} · ${time}` : day;
 }
 
+/**
+ * Date line under a rail card poster. A running event already carries its status
+ * once (the line is green), so it reads "Jusqu’au …" / "Dernier jour" instead of
+ * repeating the "En cours" poster badge.
+ */
+export function cardWhenLabel(event: Event, span: ScheduleSpan, today = calendarDayInZone(), now: Date | string = new Date()): string {
+  const label = whenLabel(event, span, today, now);
+  if (label === 'En cours · dernier jour') return 'Dernier jour';
+  const live = /^En cours · jusqu’au (.+)$/.exec(label);
+  if (live) return `Jusqu’au ${live[1]}`;
+  return label;
+}
+
 export function placeLabel(event: Event): string {
   const place = shortPlace(event.location, event.city);
   if (place.label) return place.label;

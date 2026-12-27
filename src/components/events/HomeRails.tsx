@@ -30,6 +30,7 @@ import {
   secondConcertCity,
 } from '../../utils/homeFeed';
 import { useTx } from '../../context/TranslationContext';
+import { getActiveLocale } from '../../i18n/locale';
 
 function matchesCity(event: Event, city: string) {
   if (!city || city === 'Toutes les villes') return true;
@@ -139,31 +140,31 @@ export default function HomeRails({
     <>
       {weekHasAny && (
         <section className="px-5 pt-10 md:pt-12 min-[1280px]:px-16 min-[1440px]:px-20">
-          <div className="mb-4 flex items-end justify-between gap-4">
-            <div>
-              <h2 className="font-display text-[20px] font-bold tracking-[-0.025em] md:text-[26px]">{tx("Cette semaine")}</h2>
-              <p className="mt-1 text-[13px] text-ink-3 md:text-[14.5px]">{tx("Les dates des sept prochains jours, jour par jour.")}</p>
+          {/* Stays pinned just under the sticky navbar + quick filters (56px + 73px), so the heading is never sliced in half. */}
+          <div className="sticky top-[129px] z-30 -mx-5 bg-white px-5 pb-4 pt-1 lg:top-[145px] min-[1280px]:-mx-16 min-[1280px]:px-16 min-[1440px]:-mx-20 min-[1440px]:px-20">
+            <div className="mb-4 flex items-center justify-between gap-4">
+              <h2 className="font-display text-[18px] font-bold tracking-[-0.02em] md:text-[26px] md:tracking-[-0.025em]">{tx("Cette semaine")}</h2>
+              <Link to="/events?date=week" className="text-[13.5px] font-semibold text-brand md:text-[14.5px]">{tx("Agenda")}</Link>
             </div>
-            <Link to="/events?date=week" className="text-[13.5px] font-semibold text-brand md:text-[14.5px]">{tx("Agenda")}</Link>
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {days.map((day) => {
-              const on = selectedDay === day.key;
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => setSelectedDay(day.key)}
-                  className={`flex h-[72px] w-[64px] shrink-0 flex-col items-center justify-center rounded-[10px] border text-center ${
-                    on ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink'
-                  }`}
-                >
-                  <span className={`text-[11px] font-semibold uppercase tracking-wide ${on ? 'text-white/80' : 'text-ink-3'}`}>{tx(day.label)}</span>
-                  <span className="mt-0.5 font-display text-[20px] font-bold leading-none tabular-nums">{day.date}</span>
-                  <span className={`mt-1 text-[10px] ${on ? 'text-white/80' : 'text-ink-3'}`}>{dayCounts[day.key] || 0} {tx("év.")}</span>
-                </button>
-              );
-            })}
+            <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {days.map((day) => {
+                const on = selectedDay === day.key;
+                return (
+                  <button
+                    key={day.key}
+                    type="button"
+                    onClick={() => setSelectedDay(day.key)}
+                    className={`flex h-[72px] w-[64px] shrink-0 flex-col items-center justify-center rounded-[10px] border text-center ${
+                      on ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink'
+                    }`}
+                  >
+                    <span className={`text-[11px] font-semibold uppercase tracking-wide ${on ? 'text-white/80' : 'text-ink-3'}`}>{tx(day.label)}</span>
+                    <span className="mt-0.5 font-display text-[20px] font-bold leading-none tabular-nums">{day.date}</span>
+                    <span className={`mt-1 text-[10px] ${on ? 'text-white/80' : 'text-ink-3'}`}>{getActiveLocale() === 'en' ? (dayCounts[day.key] || 0) : `${dayCounts[day.key] || 0} ${tx("év.")}`}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
           {dayEvents.length === 0 ? (
             <p className="mt-4 text-[15px] text-ink-2">{tx("Rien de programmé ce jour-là.")}</p>
