@@ -9,7 +9,7 @@ export interface QuickFilterState {
   free: boolean;
 }
 
-export const HOME_CITIES = ['Ouagadougou', 'Bobo-Dioulasso', 'Abidjan', 'Toutes les villes'];
+export const HOME_CITIES = ['Ouagadougou', 'Bobo-Dioulasso', 'Abidjan', 'New York', 'Toutes les villes'];
 
 function Chip({
   on,

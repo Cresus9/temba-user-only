@@ -8,6 +8,7 @@ import { shortPlace } from '../../utils/eventGeo';
 import TransferTicketModal from '../tickets/TransferTicketModal';
 import { generateTicketPNG, ticketQrPayload } from '../../utils/ticketService';
 import { calendarDayInZone, formatCurrency } from '../../utils/formatters';
+import { eventToday } from '../../utils/eventDisplay';
 import toast from 'react-hot-toast';
 import PosterTile from '../account/PosterTile';
 import FullscreenBackdrop from '../account/FullscreenBackdrop';
@@ -28,6 +29,7 @@ interface MyTicket {
     time: string;
     location: string;
     currency: string;
+    timezone?: string | null;
     image_url: string;
   };
   ticket_type: {
@@ -96,6 +98,7 @@ export default function MyTickets() {
             time,
             location,
             currency,
+            timezone,
             image_url,
             status
           ),
@@ -316,7 +319,7 @@ export default function MyTickets() {
   }
 
   const today = calendarDayInZone();
-  const isUpcomingTicket = (ticket: MyTicket) => (ticket.event.date || '').split('T')[0] >= today;
+  const isUpcomingTicket = (ticket: MyTicket) => (ticket.event.date || '').split('T')[0] >= eventToday(ticket.event ?? {}, today);
   const upcomingTickets = tickets.filter(isUpcomingTicket);
   const pastTickets = tickets.filter((ticket) => !isUpcomingTicket(ticket));
   const listed = ticketWhen === 'upcoming' ? upcomingTickets : pastTickets;

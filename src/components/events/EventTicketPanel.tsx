@@ -86,7 +86,7 @@ export function ticketMode(event: Event, dates: PanelDate[], now: Date | string 
   const lastDay = last ? dateIso(last) : ymd(event.date);
   const startTime = last?.start_time || event.time;
   const endTime = last?.end_time;
-  if (!event.is_permanent && lastDay && !isWithinListingWindow(lastDay, now, startTime, endTime)) return 'ended';
+  if (!event.is_permanent && lastDay && !isWithinListingWindow(lastDay, now, startTime, endTime, event.timezone)) return 'ended';
   if (event.is_permanent) {
     if (types.some(onSale)) return 'date';
     if (types.some(paid)) return 'soon';
@@ -130,7 +130,7 @@ export default function EventTicketPanel({
   dates: PanelDate[];
 }) {
   const navigate = useNavigate();
-  const today = calendarDayInZone(TZ);
+  const today = calendarDayInZone(event.timezone || TZ);
   const now = new Date();
   const nowMs = now.getTime();
   const mode = ticketMode(event, dates, now);
@@ -158,7 +158,7 @@ export default function EventTicketPanel({
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const week = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(today, index)), [today]);
-  const visibleDates = useMemo(() => upcomingSlots(dates, new Date(nowMs)), [dates, nowMs]);
+  const visibleDates = useMemo(() => upcomingSlots(dates, new Date(nowMs), event.timezone), [dates, nowMs]);
   const showSchedule = visibleDates.length > 1 && (mode === 'open' || mode === 'soon' || mode === 'none' || mode === 'sold');
   const grouped = useMemo(() => hasMultipleShowtimes(visibleDates), [visibleDates]);
   const scheduleReadOnly = mode !== 'open';
