@@ -23,6 +23,7 @@ import {
   slotDay,
   upcomingSlots,
 } from '../../utils/seanceSchedule';
+import { useTx } from '../../context/TranslationContext';
 
 const TZ = 'Africa/Ouagadougou';
 
@@ -129,6 +130,7 @@ export default function EventTicketPanel({
   event: Event;
   dates: PanelDate[];
 }) {
+  const tx = useTx();
   const navigate = useNavigate();
   const today = calendarDayInZone(TZ);
   const now = new Date();
@@ -458,7 +460,7 @@ export default function EventTicketPanel({
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[12.5px] text-ink-3">Chargement des billets…</p>
+              <p className="truncate text-[12.5px] text-ink-3">{tx("Chargement des billets…")}</p>
               <div className="mt-1 h-4 w-24 animate-pulse rounded-full bg-surf" />
             </div>
             <div className="h-11 w-28 animate-pulse rounded-[10px] bg-surf" />
@@ -472,7 +474,7 @@ export default function EventTicketPanel({
     <div className="rounded-[20px] border border-line bg-white p-5 max-md:p-4 text-ink shadow-[0_24px_50px_-28px_rgba(3,6,30,0.45)]">
       <div className="flex items-start justify-between gap-3">
         <p className="font-display text-[20px] font-bold tracking-[-0.02em]">
-          {mode === 'date' ? 'Réserver une visite' : mode === 'soon' ? 'Vente pas encore ouverte' : mode === 'none' ? 'Prix bientôt disponible' : mode === 'sold' ? 'Complet' : mode === 'ended' ? 'Événement terminé' : 'Billets'}
+          {tx(mode === 'date' ? 'Réserver une visite' : mode === 'soon' ? 'Vente pas encore ouverte' : mode === 'none' ? 'Prix bientôt disponible' : mode === 'sold' ? 'Complet' : mode === 'ended' ? 'Événement terminé' : 'Billets')}
         </p>
         {dateChip && mode !== 'ended' && !showSchedule && (
           <span className="inline-flex items-center gap-1 rounded-full bg-surf px-2.5 py-1 text-[12px] font-semibold text-ink-2">
@@ -486,11 +488,11 @@ export default function EventTicketPanel({
           <div className="grid grid-cols-7 gap-1">
             {week.map((iso) => (
               <button key={iso} type="button" onClick={() => pickDay(iso)} className={`rounded-[10px] px-1 py-2 text-center text-[12px] font-semibold ${day === iso ? 'bg-ink text-white' : 'bg-surf text-ink'}`}>
-                {shortDay(iso, today)}
+                {tx(shortDay(iso, today))}
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => setCalendarOpen((open) => !open)} className="mt-2 text-[13px] font-semibold text-brand">Autre date</button>
+          <button type="button" onClick={() => setCalendarOpen((open) => !open)} className="mt-2 text-[13px] font-semibold text-brand">{tx("Autre date")}</button>
           {calendarOpen && (
             <div className="mt-2">
               <VisitDateCalendar
@@ -521,34 +523,34 @@ export default function EventTicketPanel({
           readOnly={scheduleReadOnly}
           grouped={grouped}
           hideChosenList={hasDateScopedTiers(types)}
-          heading={
+          heading={tx(
             scheduleReadOnly
               ? (grouped ? 'Séances prévues' : 'Dates & horaires')
               : grouped
                 ? (multiPick ? 'Choisissez vos séances' : 'Choisissez une séance')
                 : (multiPick ? 'Choisissez vos dates' : 'Choisissez une date')
-          }
-          readOnlyNote={
+          )}
+          readOnlyNote={tx(
             mode === 'sold'
               ? 'Horaires à titre indicatif. Tous les billets en vente ont été pris.'
               : mode === 'none'
                 ? 'Horaires à titre indicatif. Les tarifs seront publiés bientôt.'
                 : 'Horaires à titre indicatif. La billetterie n’est pas encore ouverte.'
-          }
+          )}
         />
       )}
 
       {mode === 'soon' && (
-        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">L’organisateur n’a pas encore ouvert la billetterie. Les tarifs annoncés :</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">{tx("L’organisateur n’a pas encore ouvert la billetterie. Les tarifs annoncés :")}</p>
       )}
       {mode === 'none' && (
-        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">L’organisateur n’a pas encore publié les tarifs de cet événement.</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">{tx("L’organisateur n’a pas encore publié les tarifs de cet événement.")}</p>
       )}
       {mode === 'ended' && (
-        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">Cet événement a eu lieu le {formatCalendarDate(dates.at(-1)?.date || event.date, { day: 'numeric', month: 'long', year: 'numeric' }, TZ)}. La vente est fermée.</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">{tx(`Cet événement a eu lieu le ${formatCalendarDate(dates.at(-1)?.date || event.date, { day: 'numeric', month: 'long', year: 'numeric' }, TZ)}. La vente est fermée.`)}</p>
       )}
       {mode === 'sold' && (
-        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">Tous les billets en vente ont été pris.</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-ink-3">{tx("Tous les billets en vente ont été pris.")}</p>
       )}
 
       {perDateLists && (
@@ -562,7 +564,7 @@ export default function EventTicketPanel({
                 <p className="text-[13px] font-semibold text-ink-2">{label}</p>
                 <div className="mt-2 space-y-3">
                   {rows.length === 0 && (
-                    <p className="text-[13px] text-ink-3">Aucun billet en vente pour cette {slotWord}.</p>
+                    <p className="text-[13px] text-ink-3">{tx(`Aucun billet en vente pour cette ${slotWord}.`)}</p>
                   )}
                   {rows.map((ticket) => {
                     const note = showNote(ticket.description);
@@ -571,15 +573,15 @@ export default function EventTicketPanel({
                       <div key={`${dateId}-${ticket.id}`} className="flex items-center justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
                         <div className="min-w-0">
                           <p className="text-[15px] font-semibold">{ticket.name}</p>
-                          <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max par {slotWord}</p>
+                          <p className="text-[12.5px] text-ink-3 max-md:hidden">{tx(`${ticket.max_per_order || 10} billets max par ${slotWord}`)}</p>
                           {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
                           <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
                           {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}
                         </div>
                         <div className="flex h-10 items-center rounded-[12px] border border-line">
-                          <button type="button" aria-label={`Retirer ${ticket.name} ${label}`} onClick={() => change(ticket, -1, dateId)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>
+                          <button type="button" aria-label={tx(`Retirer ${ticket.name} ${label}`)} onClick={() => change(ticket, -1, dateId)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>
                           <span className="w-6 text-center text-[14px] font-semibold tabular-nums">{current}</span>
-                          <button type="button" aria-label={`Ajouter ${ticket.name} ${label}`} onClick={() => change(ticket, 1, dateId)} className="grid h-10 w-9 place-items-center"><Plus size={14} /></button>
+                          <button type="button" aria-label={tx(`Ajouter ${ticket.name} ${label}`)} onClick={() => change(ticket, 1, dateId)} className="grid h-10 w-9 place-items-center"><Plus size={14} /></button>
                         </div>
                       </div>
                     );
@@ -600,15 +602,15 @@ export default function EventTicketPanel({
               <div key={ticket.id} className="flex items-center justify-between gap-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
                 <div className="min-w-0">
                   <p className="text-[15px] font-semibold">{ticket.name}</p>
-                  <p className="text-[12.5px] text-ink-3 max-md:hidden">{ticket.max_per_order || 10} billets max {multiPick && nDates > 1 ? `par ${slotWord}` : 'par commande'}</p>
+                  <p className="text-[12.5px] text-ink-3 max-md:hidden">{tx(`${ticket.max_per_order || 10} billets max ${multiPick && nDates > 1 ? `par ${slotWord}` : 'par commande'}`)}</p>
                   {note && <p className="mt-0.5 text-[12.5px] text-ink-3">{note}</p>}
                   <p className="mt-1 text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
                   {ticket.promo ? <PromoExtras promo={ticket.promo} currency={event.currency} className="mt-0.5" /> : null}
                 </div>
                 <div className="flex h-10 items-center rounded-[12px] border border-line">
-                  <button type="button" aria-label="Retirer" onClick={() => change(ticket, -1)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>
+                  <button type="button" aria-label={tx("Retirer")} onClick={() => change(ticket, -1)} className="grid h-10 w-9 place-items-center"><Minus size={14} /></button>
                   <span className="w-6 text-center text-[14px] font-semibold tabular-nums">{current}</span>
-                  <button type="button" aria-label="Ajouter" onClick={() => change(ticket, 1)} className="grid h-10 w-9 place-items-center"><Plus size={14} /></button>
+                  <button type="button" aria-label={tx("Ajouter")} onClick={() => change(ticket, 1)} className="grid h-10 w-9 place-items-center"><Plus size={14} /></button>
                 </div>
               </div>
             );
@@ -622,7 +624,7 @@ export default function EventTicketPanel({
             <div key={ticket.id} className="flex items-center justify-between gap-3 border-t border-line py-2">
               <div>
                 <p className="text-[15px] font-semibold">{ticket.name}</p>
-                <p className="text-[12.5px] text-ink-3">Pas encore en vente</p>
+                <p className="text-[12.5px] text-ink-3">{tx("Pas encore en vente")}</p>
               </div>
               <p className="text-[14px] font-semibold">{formatCurrency(Number(ticket.price), event.currency)}</p>
             </div>
@@ -640,47 +642,47 @@ export default function EventTicketPanel({
 
       {(mode === 'open' || mode === 'date') && count > 0 && (
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3 text-[15px]">
-          <span>{multiLine ? cartLine : `${count} billet${count > 1 ? 's' : ''}`}</span>
+          <span>{tx(multiLine ? cartLine : `${count} billet${count > 1 ? 's' : ''}`)}</span>
           <b className="shrink-0 tabular-nums">{formatCurrency(total, event.currency)}</b>
         </div>
       )}
       {shortStock && count > 0 && (
-        <p className="mt-2 text-[12.5px] font-medium text-brand">Il ne reste pas assez de billets pour toutes ces {slotWord}s. Retirez une {slotWord} ou un billet.</p>
+        <p className="mt-2 text-[12.5px] font-medium text-brand">{tx(`Il ne reste pas assez de billets pour toutes ces ${slotWord}s. Retirez une ${slotWord} ou un billet.`)}</p>
       )}
 
       {mode === 'open' || mode === 'date' ? (
         <button type="button" disabled={count === 0 || noDate || shortStock} onClick={buy} className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-brand text-[15px] font-semibold text-white disabled:bg-surf disabled:text-ink-3">
-          {count === 0 ? 'Choisissez vos billets' : noDate ? (grouped ? 'Choisissez une séance' : 'Choisissez une date') : <>Acheter {orderCount} billet{orderCount > 1 ? 's' : ''} <ArrowRight size={16} /></>}
+          {count === 0 ? tx('Choisissez vos billets') : noDate ? tx(grouped ? 'Choisissez une séance' : 'Choisissez une date') : <>{tx(`Acheter ${orderCount} billet${orderCount > 1 ? 's' : ''}`)} <ArrowRight size={16} /></>}
         </button>
       ) : mode === 'soon' || mode === 'none' ? (
         <>
           <button type="button" disabled className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-surf text-[15px] font-semibold text-ink-3">
-            <Lock size={16} /> {mode === 'none' ? 'Prix bientôt disponible' : 'Vente pas encore ouverte'}
+            <Lock size={16} /> {tx(mode === 'none' ? 'Prix bientôt disponible' : 'Vente pas encore ouverte')}
           </button>
           <button type="button" onClick={share} className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] border border-line text-[15px] font-semibold">
-            <WhatsappLogo size={18} /> Partager l’événement
+            <WhatsappLogo size={18} /> {tx("Partager l’événement")}
           </button>
-          <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">Cette page affichera les billets dès l’ouverture de la vente.</p>
+          <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">{tx("Cette page affichera les billets dès l’ouverture de la vente.")}</p>
         </>
       ) : (
         <a href="/events" className="mt-4 flex h-12 w-full items-center justify-center rounded-[10px] bg-ink text-[15px] font-semibold text-white">
-          {mode === 'sold' ? 'Voir d’autres événements' : 'Voir les prochains événements'}
+          {tx(mode === 'sold' ? 'Voir d’autres événements' : 'Voir les prochains événements')}
         </a>
       )}
 
       {mode === 'ended' && (
-        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">Vous aviez un billet ? Il reste dans « Mes billets », onglet Passés.</p>
+        <p className="mt-3 text-[12.5px] leading-relaxed text-ink-3">{tx("Vous aviez un billet ? Il reste dans « Mes billets », onglet Passés.")}</p>
       )}
 
-      <p className="mt-4 text-[12px] text-ink-4">Billets › Coordonnées › Paiement › Billets reçus</p>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-ink-3">Orange Money, Moov Money ou carte. Votre billet QR arrive sur votre téléphone.</p>
+      <p className="mt-4 text-[12px] text-ink-4">{tx("Billets › Coordonnées › Paiement › Billets reçus")}</p>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-ink-3">{tx("Orange Money, Moov Money ou carte. Votre billet QR arrive sur votre téléphone.")}</p>
     </div>
   );
 
   const barLabel = count > 0
     ? (multiLine ? cartLine : `${count} billet${count > 1 ? 's' : ''}`)
     : mode === 'open'
-      ? `${openTiers.length} tarif${openTiers.length > 1 ? 's' : ''}`
+      ? tx(`${openTiers.length} tarif${openTiers.length > 1 ? 's' : ''}`)
       : mode === 'date'
         ? 'Ouvert tous les jours'
         : mode === 'sold'
@@ -702,28 +704,28 @@ export default function EventTicketPanel({
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:hidden">
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[12.5px] text-ink-3">{barLabel}</p>
-            <p className="truncate text-[15px] font-semibold">{barPrice}</p>
+            <p className="truncate text-[12.5px] text-ink-3">{tx(barLabel)}</p>
+            <p className="truncate text-[15px] font-semibold">{tx(barPrice)}</p>
             {count === 0 && barPromo ? <PromoExtras promo={barPromo} currency={event.currency} compact className="mt-0.5" /> : null}
           </div>
           {mode === 'open' || mode === 'date' ? (
             count > 0 && !noDate && !shortStock ? (
-              <button type="button" onClick={buy} className="inline-flex h-11 items-center rounded-[10px] bg-brand px-4 text-[14px] font-semibold text-white">Acheter <ArrowRight size={15} /></button>
+              <button type="button" onClick={buy} className="inline-flex h-11 items-center rounded-[10px] bg-brand px-4 text-[14px] font-semibold text-white">{tx("Acheter")} <ArrowRight size={15} /></button>
             ) : (
               <button type="button" onClick={() => setSheet(true)} className="inline-flex h-11 items-center rounded-[10px] bg-brand px-4 text-[14px] font-semibold text-white">
-                {mode === 'date' ? 'Choisir ma date' : 'Choisir mes billets'}
+                {tx(mode === 'date' ? 'Choisir ma date' : 'Choisir mes billets')}
               </button>
             )
           ) : mode === 'soon' || mode === 'none' ? (
-            <button type="button" onClick={share} className="inline-flex h-11 items-center gap-1.5 rounded-[10px] border border-line px-4 text-[14px] font-semibold"><WhatsappLogo size={16} /> Partager</button>
+            <button type="button" onClick={share} className="inline-flex h-11 items-center gap-1.5 rounded-[10px] border border-line px-4 text-[14px] font-semibold"><WhatsappLogo size={16} /> {tx("Partager")}</button>
           ) : (
-            <a href="/events" className="inline-flex h-11 items-center rounded-[10px] bg-ink px-4 text-[14px] font-semibold text-white">{mode === 'sold' ? 'Autres événements' : 'Voir l’agenda'}</a>
+            <a href="/events" className="inline-flex h-11 items-center rounded-[10px] bg-ink px-4 text-[14px] font-semibold text-white">{tx(mode === 'sold' ? 'Autres événements' : 'Voir l’agenda')}</a>
           )}
         </div>
       </div>
       {sheet && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button type="button" aria-label="Fermer" className="absolute inset-0 bg-ink/40" onClick={() => setSheet(false)} />
+          <button type="button" aria-label={tx("Fermer")} className="absolute inset-0 bg-ink/40" onClick={() => setSheet(false)} />
           <div className="absolute inset-x-0 bottom-0 max-h-[86vh] overflow-y-auto rounded-t-[20px] bg-white p-3 pb-6">
             <PanelCard />
           </div>

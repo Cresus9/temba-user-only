@@ -6,8 +6,10 @@ import { ATTRACTION_TYPE_LABELS } from '../../services/permanentVenueService';
 import FlyerFrame from './FlyerFrame';
 import PromoExtras from './PromoExtras';
 import { useCardPrice } from './EventCardPrice';
+import { useTx } from '../../context/TranslationContext';
 
 function Badge({ badge }: { badge: EventBadge }) {
+  const tx = useTx();
   const cls = badge.kind === 'featured'
     ? 'bg-[#F6B84A] text-ink'
     : badge.kind === 'dates'
@@ -20,7 +22,7 @@ function Badge({ badge }: { badge: EventBadge }) {
   return (
     <span className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[12px] font-semibold shadow-sm ${cls}`}>
       {badge.kind === 'live' ? <i className="h-1.5 w-1.5 rounded-full bg-[#16A34A] shadow-[0_0_0_3px_rgba(22,163,74,0.22)]" /> : null}
-      {badge.label}
+      {tx(badge.label)}
     </span>
   );
 }
@@ -38,6 +40,7 @@ export default function DisplayCard({
   eager?: boolean;
   variant?: 'rail' | 'compact' | 'attraction' | 'grid';
 }) {
+  const tx = useTx();
   const schedule = span ?? spanFor(event);
   const badges = eventBadges(event, schedule);
   const price = useCardPrice(event);
@@ -51,14 +54,14 @@ export default function DisplayCard({
           <FlyerFrame src={event.image_url} alt="" sizes="52px" past={badges.some((badge) => badge.kind === 'past')} />
         </div>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[12.5px] font-semibold ${badges.some((b) => b.kind === 'live') ? 'text-[#0B7A52]' : 'text-brand'}`}>{when}</span>
+          <span className={`block truncate text-[12.5px] font-semibold ${badges.some((b) => b.kind === 'live') ? 'text-[#0B7A52]' : 'text-brand'}`}>{tx(when)}</span>
           <span className="mt-0.5 block truncate font-display text-[15px] font-bold">{event.title}</span>
-          <span className="mt-0.5 block truncate text-[13px] text-ink-3">{place}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-ink-3">{tx(place)}</span>
         </span>
         <span className={`shrink-0 text-right text-[14px] font-semibold ${price.tone === 'free' ? 'text-[#0B7A52]' : ''}`}>
-          <span className="block">{price.label.replace(/\s·\svente pas encore ouverte$/i, '')}</span>
+          <span className="block">{tx(price.label.replace(/\s·\svente pas encore ouverte$/i, ''))}</span>
           {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} compact className="justify-end" /> : null}
-          {/vente pas encore ouverte/i.test(price.label) ? <span className="mt-0.5 block text-[12px] font-medium text-ink-3">Vente pas encore ouverte</span> : null}
+          {/vente pas encore ouverte/i.test(price.label) ? <span className="mt-0.5 block text-[12px] font-medium text-ink-3">{tx("Vente pas encore ouverte")}</span> : null}
         </span>
       </Link>
     );
@@ -92,16 +95,16 @@ export default function DisplayCard({
         )}
       </div>
       <p className={`mt-3 truncate text-[13px] font-semibold ${badges.some((b) => b.kind === 'live') ? 'text-[#0B7A52]' : 'text-brand'}`}>
-        {attraction ? `${typeLabel || 'Lieu'} · ouvert tous les jours` : when}
+        {attraction ? tx(`${typeLabel || 'Lieu'} · ouvert tous les jours`) : tx(when)}
       </p>
       <p className="mt-1 line-clamp-2 font-display text-[16.5px] font-bold leading-snug tracking-[-0.015em]">{event.title}</p>
-      <p className="mt-1 truncate text-[13.5px] text-ink-3">{place}</p>
+      <p className="mt-1 truncate text-[13.5px] text-ink-3">{tx(place)}</p>
       <p className={`mt-1.5 text-[14px] font-semibold ${price.tone === 'free' ? 'text-[#0B7A52]' : 'text-ink'}`}>
-        {price.label.replace(/\s·\svente pas encore ouverte$/i, '')}
+        {tx(price.label.replace(/\s·\svente pas encore ouverte$/i, ''))}
       </p>
       {price.promo ? <PromoExtras promo={price.promo} currency={event.currency} className="mt-0.5" /> : null}
       {/vente pas encore ouverte/i.test(price.label) ? (
-        <p className="mt-0.5 text-[13px] font-medium text-ink-3">Vente pas encore ouverte</p>
+        <p className="mt-0.5 text-[13px] font-medium text-ink-3">{tx("Vente pas encore ouverte")}</p>
       ) : null}
     </Link>
   );

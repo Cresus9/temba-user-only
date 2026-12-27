@@ -1,3 +1,4 @@
+import { dateLocale } from '../../i18n/locale';
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -12,6 +13,7 @@ import Logo from '../brand/Logo';
 import { formatCalendarDate, formatEventTime } from '../../utils/formatters';
 import { shortPlace, mapsSearchUrl } from '../../utils/eventGeo';
 import { inferTicketTier, ticketNameFr, tierLabel, type TicketTier, type TicketVisualState } from '../../utils/labels';
+import { useTx } from '../../context/TranslationContext';
 
 export interface TicketPassProps {
   eventTitle: string;
@@ -78,16 +80,17 @@ export default function TicketPass({
   layout = 'auto',
   liveClock = true,
 }: TicketPassProps) {
+  const tx = useTx();
   const resolvedTier = tier ?? inferTicketTier(categoryName, price);
   const head = mapHead(resolvedTier, state);
-  const category = tierLabel(resolvedTier, categoryName);
+  const category = tx(tierLabel(resolvedTier, categoryName));
   const tagIsVip = resolvedTier === 'vip';
   const tagIsGuest = resolvedTier === 'guest';
   const dateLabel = eventDate
     ? formatCalendarDate(eventDate, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : '';
   const timeLabel = seance?.hours || formatEventTime(eventTime);
-  const timeTitle = seance ? 'Séance' : 'Ouverture';
+  const timeTitle = tx(seance ? 'Séance' : 'Ouverture');
   const placeInfo = shortPlace(venue, city);
   const place = placeInfo.label;
   const directions = mapsSearchUrl(place);
@@ -107,7 +110,7 @@ export default function TicketPass({
     if (!liveClock) return undefined;
     const tick = () => {
       setClock(
-        new Intl.DateTimeFormat('fr-FR', {
+        new Intl.DateTimeFormat(dateLocale(), {
           timeZone: 'Africa/Ouagadougou',
           hour: '2-digit',
           minute: '2-digit',
@@ -125,7 +128,7 @@ export default function TicketPass({
     !liveClock && state === 'valid' ? (
       <div className="flex items-center gap-1.5">
         <span className="h-2 w-2 shrink-0 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
-        <b className="text-[12px] font-semibold text-[#0B7A52]">Billet valide</b>
+        <b className="text-[12px] font-semibold text-[#0B7A52]">{tx("Billet valide")}</b>
       </div>
     ) : state === 'valid' || state === 'postponed' || state === 'offline' ? (
       <div className="flex items-center gap-2">
@@ -137,9 +140,9 @@ export default function TicketPass({
       </div>
     ) : (
       <p className={`text-[12px] font-semibold ${state === 'cancelled' ? 'text-[#C42B25]' : 'text-ink-3'}`}>
-        {state === 'scanned' && 'Utilisé'}
-        {state === 'transferred' && 'Transféré'}
-        {state === 'cancelled' && 'Annulé'}
+        {state === 'scanned' && tx('Utilisé')}
+        {state === 'transferred' && tx('Transféré')}
+        {state === 'cancelled' && tx('Annulé')}
       </p>
     );
 
@@ -178,7 +181,7 @@ export default function TicketPass({
           <div className="relative flex items-start justify-between gap-2">
             <Logo variant="onBlue" size={18} />
             {tagIsVip ? (
-              <span className="font-display text-[32px] font-extrabold leading-none tracking-tight text-[#F6B84A]">VIP</span>
+              <span className="font-display text-[32px] font-extrabold leading-none tracking-tight text-[#F6B84A]">{tx("VIP")}</span>
             ) : (
               <span
                 className={`rounded-md border-[1.5px] px-2 py-1 text-[11px] font-bold uppercase tracking-[0.08em] ${
@@ -194,7 +197,7 @@ export default function TicketPass({
             <div className="mt-4 flex gap-5">
               {dateLabel ? (
                 <div>
-                  <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-white/75">Date</span>
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-white/75">{tx("Date")}</span>
                   <b className={`mt-0.5 block text-[14px] font-semibold ${state === 'postponed' ? 'line-through opacity-70' : ''}`}>{dateLabel}</b>
                 </div>
               ) : null}
@@ -215,54 +218,54 @@ export default function TicketPass({
           )}
           {state === 'postponed' && (
             <p className="mb-3 rounded-lg bg-[#FFF5E0] px-3 py-2 text-[13px] text-[#8A5A00]">
-              <b className="font-semibold">Événement reporté.</b> Billet valable pour la nouvelle date.
+              <b className="font-semibold">{tx("Événement reporté.")}</b> {tx("Billet valable pour la nouvelle date.")}
             </p>
           )}
           {state === 'offline' && (
             <p className="mb-3 rounded-lg bg-[#E6F4EE] px-3 py-2 text-[13px] text-[#0B7A52]">
-              <b className="font-semibold">Hors ligne.</b> Scannable sans réseau.
+              <b className="font-semibold">{tx("Hors ligne.")}</b> {tx("Scannable sans réseau.")}
             </p>
           )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             {holder ? (
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Détenteur</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Détenteur")}</dt>
                 <dd className="mt-0.5 truncate text-[15px] font-semibold">{holder}</dd>
               </div>
             ) : null}
             <div className="min-w-0">
-              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Catégorie</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Catégorie")}</dt>
               <dd className="mt-0.5 text-[15px] font-semibold leading-snug">
-                {ticketNameFr(categoryName) || category}
+                {tx(ticketNameFr(categoryName) || category)}
                 {typeof price === 'number' && price > 0 ? (
-                  <span className="ml-1 font-medium text-ink-2">{price.toLocaleString('fr-FR')} FCFA</span>
+                  <span className="ml-1 font-medium text-ink-2">{price.toLocaleString(dateLocale())} {tx("FCFA")}</span>
                 ) : null}
               </dd>
             </div>
             {place ? (
               <div className="col-span-2 min-w-0">
-                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Lieu</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Lieu")}</dt>
                 <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[15px] font-semibold">
                   <span>{place}</span>
                   <a href={directions} target="_blank" rel="noopener noreferrer" className="text-[13px] font-semibold text-brand">
-                    Itinéraire
+                    {tx("Itinéraire")}
                   </a>
                 </dd>
               </div>
             ) : null}
             <div className="min-w-0">
-              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Billet</dt>
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Billet")}</dt>
               <dd className="mt-0.5 truncate font-mono text-[13px] font-semibold">{ticketCode || '—'}{indexLabel ? ` · ${indexLabel}` : ''}</dd>
             </div>
             {orderCode ? (
               <div className="min-w-0">
-                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Commande</dt>
+                <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Commande")}</dt>
                 <dd className="mt-0.5 truncate font-mono text-[13px] font-semibold">{orderCode}</dd>
               </div>
             ) : null}
           </dl>
           <footer className="mt-auto flex items-center justify-between pt-3 text-[12px] font-medium text-ink-3">
-            <span>Billet nominatif · 1 QR = 1 entrée</span>
+            <span>{tx("Billet nominatif · 1 QR = 1 entrée")}</span>
             <Logo variant="mark" size={16} className={muted ? 'opacity-50 grayscale' : ''} />
           </footer>
         </div>
@@ -278,7 +281,7 @@ export default function TicketPass({
             {qrValue ? (
               <QRCodeSVG value={qrValue} size={156} level="M" includeMargin={false} />
             ) : (
-              <div className="grid h-[156px] w-[156px] place-items-center text-[12px] text-ink-3">QR indisponible</div>
+              <div className="grid h-[156px] w-[156px] place-items-center text-[12px] text-ink-3">{tx("QR indisponible")}</div>
             )}
           </div>
           {live}
@@ -290,21 +293,21 @@ export default function TicketPass({
             onClick={onEnlarge}
             className="text-[13px] font-semibold text-brand"
           >
-            Agrandir
+            {tx("Agrandir")}
           </button>
           {state === 'scanned' && (
             <div className="absolute inset-x-2 top-16 text-center">
-              <b className="font-display text-[16px]">Déjà scanné</b>
+              <b className="font-display text-[16px]">{tx("Déjà scanné")}</b>
             </div>
           )}
           {state === 'transferred' && (
             <div className="absolute inset-x-2 top-16 text-center">
-              <b className="font-display text-[16px]">Transféré</b>
+              <b className="font-display text-[16px]">{tx("Transféré")}</b>
             </div>
           )}
           {state === 'cancelled' && (
             <div className="absolute inset-x-2 top-16 text-center text-[#C42B25]">
-              <b className="font-display text-[16px]">Annulé</b>
+              <b className="font-display text-[16px]">{tx("Annulé")}</b>
             </div>
           )}
         </div>
@@ -325,7 +328,7 @@ export default function TicketPass({
         <div className="relative flex items-start justify-between gap-3">
           <Logo variant="onBlue" size={18} className="mt-1" />
           {tagIsVip ? (
-            <span className="font-display text-[34px] font-extrabold leading-none tracking-tight text-[#F6B84A]">VIP</span>
+            <span className="font-display text-[34px] font-extrabold leading-none tracking-tight text-[#F6B84A]">{tx("VIP")}</span>
           ) : (
             <span
               className={`rounded-md border-[1.5px] px-2 py-1.5 text-[12px] font-bold uppercase tracking-[0.08em] ${
@@ -342,7 +345,7 @@ export default function TicketPass({
         <div className="relative mt-3.5 flex gap-5">
           {dateLabel && (
             <div>
-              <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-white/80">Date</span>
+              <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] text-white/80">{tx("Date")}</span>
               <b className={`mt-0.5 block text-[17px] font-semibold ${state === 'postponed' ? 'line-through opacity-70' : ''}`}>
                 {dateLabel}
               </b>
@@ -366,41 +369,41 @@ export default function TicketPass({
         {state === 'postponed' && (
           <div className="mb-3.5 flex gap-2.5 rounded-[10px] bg-[#FFF5E0] px-3 py-2.5 text-[13.5px] leading-snug text-[#8A5A00]">
             <CalendarX size={18} className="mt-0.5 shrink-0" />
-            <p><b className="font-semibold">Événement reporté.</b> Votre billet reste valable pour la nouvelle date, communiquée par l’organisateur.</p>
+            <p><b className="font-semibold">{tx("Événement reporté.")}</b> {tx("Votre billet reste valable pour la nouvelle date, communiquée par l’organisateur.")}</p>
           </div>
         )}
         {state === 'offline' && (
           <div className="mb-3.5 flex gap-2.5 rounded-[10px] bg-[#E6F4EE] px-3 py-2.5 text-[13.5px] leading-snug text-[#0B7A52]">
             <WifiSlash size={18} className="mt-0.5 shrink-0" />
-            <p><b className="font-semibold">Hors ligne.</b> Billet enregistré sur ce téléphone, scannable sans réseau.</p>
+            <p><b className="font-semibold">{tx("Hors ligne.")}</b> {tx("Billet enregistré sur ce téléphone, scannable sans réseau.")}</p>
           </div>
         )}
 
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5">
           {holder ? (
             <div className="min-w-0">
-              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">Détenteur</dt>
+              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Détenteur")}</dt>
               <dd className="mt-1 truncate text-[16px] font-semibold">{holder}</dd>
             </div>
           ) : null}
           <div className="min-w-0">
-            <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">Catégorie</dt>
-            <dd className="mt-1 truncate text-[16px] font-semibold">{ticketNameFr(categoryName) || category}</dd>
+            <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Catégorie")}</dt>
+            <dd className="mt-1 truncate text-[16px] font-semibold">{tx(ticketNameFr(categoryName) || category)}</dd>
           </div>
           {place ? (
             <div className="col-span-2 min-w-0">
-              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">Lieu</dt>
+              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Lieu")}</dt>
               <dd className="mt-1 text-[16px] font-semibold leading-snug">
                 {place}
                 <a href={directions} target="_blank" rel="noopener noreferrer" className="mt-1 block text-[13px] font-semibold text-brand">
-                  Itinéraire
+                  {tx("Itinéraire")}
                 </a>
               </dd>
             </div>
           ) : null}
           {gate ? (
             <div className="min-w-0">
-              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">Entrée</dt>
+              <dt className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-3">{tx("Entrée")}</dt>
               <dd className="mt-1 truncate text-[16px] font-semibold">{gate}</dd>
             </div>
           ) : null}
@@ -435,14 +438,14 @@ export default function TicketPass({
           {qrValue ? (
             <QRCodeSVG value={qrValue} size={196} level="M" includeMargin={false} />
           ) : (
-            <div className="grid h-[196px] w-[196px] place-items-center text-[13px] text-ink-3">QR indisponible</div>
+            <div className="grid h-[196px] w-[196px] place-items-center text-[13px] text-ink-3">{tx("QR indisponible")}</div>
           )}
         </div>
 
         {!liveClock && state === 'valid' ? (
           <div className="mt-3 flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-[#0B7A52] shadow-[0_0_0_3px_rgba(11,122,82,0.18)]" />
-            <b className="text-[13px] font-semibold text-[#0B7A52]">Billet valide</b>
+            <b className="text-[13px] font-semibold text-[#0B7A52]">{tx("Billet valide")}</b>
           </div>
         ) : state === 'valid' || state === 'postponed' || state === 'offline' ? (
           <div className="mt-3 flex items-center gap-2.5">
@@ -456,15 +459,15 @@ export default function TicketPass({
           <p className="mt-3 h-[19px]" aria-hidden="true" />
         ) : (
           <p className={`mt-3 text-[13px] font-semibold ${state === 'cancelled' ? 'text-[#C42B25]' : 'text-ink-3'}`}>
-            {state === 'scanned' && 'Utilisé · non réutilisable'}
-            {state === 'transferred' && 'QR désactivé sur ce téléphone'}
-            {state === 'cancelled' && 'Billet annulé'}
+            {state === 'scanned' && tx('Utilisé · non réutilisable')}
+            {state === 'transferred' && tx('QR désactivé sur ce téléphone')}
+            {state === 'cancelled' && tx('Billet annulé')}
           </p>
         )}
 
         <div className="mt-3.5 flex w-full justify-between border-t border-line pt-3 font-mono text-[12px] text-ink-3">
-          <span>Billet <b className="font-semibold text-ink">{ticketCode || '—'}</b>{indexLabel ? ` · ${indexLabel}` : ''}</span>
-          {orderCode ? <span>Cmd <b className="font-semibold text-ink">{orderCode}</b></span> : null}
+          <span>{tx("Billet")} <b className="font-semibold text-ink">{ticketCode || '—'}</b>{indexLabel ? ` · ${indexLabel}` : ''}</span>
+          {orderCode ? <span>{tx("Cmd")} <b className="font-semibold text-ink">{orderCode}</b></span> : null}
         </div>
 
         {state === 'scanned' && (
@@ -472,8 +475,8 @@ export default function TicketPass({
             <span className="mb-1.5 grid h-[52px] w-[52px] place-items-center rounded-full bg-surf text-ink-2">
               <CheckCircle size={26} weight="bold" />
             </span>
-            <b className="font-display text-[18px]">Déjà scanné</b>
-            {scannedDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{scannedDetail || 'Ce billet a déjà été utilisé à l’entrée.'}</p> : null}
+            <b className="font-display text-[18px]">{tx("Déjà scanné")}</b>
+            {scannedDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{scannedDetail || tx('Ce billet a déjà été utilisé à l’entrée.')}</p> : null}
           </div>
         )}
         {state === 'transferred' && (
@@ -481,8 +484,8 @@ export default function TicketPass({
             <span className="mb-1.5 grid h-[52px] w-[52px] place-items-center rounded-full bg-[#ECECFD] text-brand">
               <PaperPlaneTilt size={26} weight="bold" />
             </span>
-            <b className="font-display text-[18px]">Transféré</b>
-            {transferDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{transferDetail || 'Ce billet a été transféré. Son QR n’est plus valable ici.'}</p> : null}
+            <b className="font-display text-[18px]">{tx("Transféré")}</b>
+            {transferDetail || !liveClock ? <p className="mt-1 text-[13.5px] text-ink-2">{transferDetail || tx('Ce billet a été transféré. Son QR n’est plus valable ici.')}</p> : null}
           </div>
         )}
         {state === 'cancelled' && (
@@ -490,13 +493,13 @@ export default function TicketPass({
             <span className="mb-1.5 grid h-[52px] w-[52px] place-items-center rounded-full bg-[#FCEBEA] text-[#C42B25]">
               <ReceiptX size={26} weight="bold" />
             </span>
-            <b className="font-display text-[18px]">Annulé · remboursé</b>
+            <b className="font-display text-[18px]">{tx("Annulé · remboursé")}</b>
           </div>
         )}
       </div>
 
       <footer className="flex items-center justify-between px-[18px] pb-3.5 text-[12px] font-medium text-ink-3">
-        <span>Billet nominatif · 1 QR = 1 entrée</span>
+        <span>{tx("Billet nominatif · 1 QR = 1 entrée")}</span>
         <Logo variant="mark" size={16} className={muted ? 'opacity-50 grayscale' : ''} />
       </footer>
     </article>

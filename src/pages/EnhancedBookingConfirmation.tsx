@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/locale';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
@@ -26,6 +27,7 @@ import {
 } from '../services/guestTicketService';
 import { trackPurchase } from '../lib/metaPixel';
 import { recallOrderSeance, ticketSeances, type TicketSeance } from '../services/cinemaService';
+import { useTx } from '../context/TranslationContext';
 
 interface Ticket {
   id: string;
@@ -75,6 +77,7 @@ function mapGuestRowsToTickets(rows: GuestTicketRow[]): Ticket[] {
 }
 
 export default function EnhancedBookingConfirmation() {
+  const tx = useTx();
   const { bookingId } = useParams<{ bookingId: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -128,10 +131,10 @@ export default function EnhancedBookingConfirmation() {
 
   const pageTitle = firstTicket
     ? `Confirmation – ${firstTicket.event.title}`
-    : 'Confirmation de réservation';
+    : tx('Confirmation de réservation');
 
   const pageDescription = firstTicket && orderSummary
-    ? `Vos billets pour ${firstTicket.event.title} le ${(() => { const [y,m,d] = firstTicket.event.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('fr-FR'); })()} à ${shortPlace(firstTicket.event.location).label}. Montant total : ${orderSummary.total_amount} ${orderSummary.currency}.`
+    ? `Vos billets pour ${firstTicket.event.title} le ${(() => { const [y,m,d] = firstTicket.event.date.split('T')[0].split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString(dateLocale()); })()} à ${shortPlace(firstTicket.event.location).label}. Montant total : ${orderSummary.total_amount} ${orderSummary.currency}.`
     : 'Consultez la confirmation de votre réservation et téléchargez vos billets sur Temba.';
 
   const breadcrumbSchema = useMemo(() => ({
@@ -281,7 +284,7 @@ export default function EnhancedBookingConfirmation() {
       if (fromPaymentSuccess === token) {
         console.log('🎯 Payment already verified, skipping re-verification');
         sessionStorage.removeItem('paymentVerified'); // Clean up
-        toast.success('🎉 Paiement confirmé !');
+        toast.success(tx('🎉 Paiement confirmé !'));
         setTimeout(() => {
           fetchTickets();
         }, 500);
@@ -303,7 +306,7 @@ export default function EnhancedBookingConfirmation() {
       const result = await paymentService.verifyPayment(token, bookingId);
       
       if (result.success) {
-        toast.success('🎉 Paiement vérifié avec succès !');
+        toast.success(tx('🎉 Paiement vérifié avec succès !'));
         
         // Clear cart after successful payment verification
         clearCartForCurrentEvent();
@@ -326,10 +329,10 @@ export default function EnhancedBookingConfirmation() {
       // If verification times out but we have a token, still try to fetch tickets
       if (error.message && error.message.includes('timeout')) {
         console.log('⏰ Verification timeout, trying to fetch tickets anyway...');
-        toast.success('🎫 Chargement de vos billets...');
+        toast.success(tx('🎫 Chargement de vos billets...'));
         fetchTickets();
       } else {
-        toast.error('❌ Erreur lors de la vérification du paiement');
+        toast.error(tx('❌ Erreur lors de la vérification du paiement'));
         fetchTickets();
       }
     } finally {
@@ -527,7 +530,7 @@ export default function EnhancedBookingConfirmation() {
                   
                   // Check if verification explicitly failed (not just processing)
                   if (verifyResult?.state === 'failed') {
-                    const errorMessage = verifyResult?.message || 'Le paiement a échoué. Veuillez réessayer.';
+                    const errorMessage = verifyResult?.message || tx('Le paiement a échoué. Veuillez réessayer.');
                     toast.error(errorMessage, {
                       duration: 8000,
                       icon: '❌'
@@ -558,7 +561,7 @@ export default function EnhancedBookingConfirmation() {
                   return;
                 } else if (verifyResult?.state === 'failed') {
                   // Unified verify-payment also returned failed
-                  const errorMessage = verifyResult?.message || 'Le paiement a échoué. Veuillez réessayer.';
+                  const errorMessage = verifyResult?.message || tx('Le paiement a échoué. Veuillez réessayer.');
                   toast.error(errorMessage, {
                     duration: 8000,
                     icon: '❌'
@@ -599,7 +602,7 @@ export default function EnhancedBookingConfirmation() {
         if (paymentData?.status === 'processing' || paymentData?.status === 'pending') {
           // Double-check: if payment status is 'failed', don't retry
           if (paymentData.status === 'failed') {
-            toast.error('Le paiement a échoué. Veuillez réessayer ou contacter le support.', {
+            toast.error(tx('Le paiement a échoué. Veuillez réessayer ou contacter le support.'), {
               duration: 8000,
               icon: '❌'
             });
@@ -609,7 +612,7 @@ export default function EnhancedBookingConfirmation() {
           }
           
           console.log('⏳ Payment is processing, will auto-retry...');
-          toast('⏳ Paiement en cours de traitement. Les billets seront disponibles une fois confirmé.', {
+          toast(tx('⏳ Paiement en cours de traitement. Les billets seront disponibles une fois confirmé.'), {
             duration: 5000,
             icon: '⏳'
           });
@@ -622,7 +625,7 @@ export default function EnhancedBookingConfirmation() {
             return;
           } else {
             // After 10 retries, show message but don't throw error
-            toast('⏳ Paiement toujours en traitement. Vos billets apparaîtront automatiquement une fois le paiement confirmé.', {
+            toast(tx('⏳ Paiement toujours en traitement. Vos billets apparaîtront automatiquement une fois le paiement confirmé.'), {
               duration: 8000,
               icon: '⏳'
             });
@@ -634,7 +637,7 @@ export default function EnhancedBookingConfirmation() {
         
         // If payment status is 'failed', stop immediately
         if (paymentData?.status === 'failed') {
-          toast.error('Le paiement a échoué. Veuillez réessayer ou contacter le support.', {
+          toast.error(tx('Le paiement a échoué. Veuillez réessayer ou contacter le support.'), {
             duration: 8000,
             icon: '❌'
           });
@@ -645,7 +648,7 @@ export default function EnhancedBookingConfirmation() {
         
         // Guests cannot read orders/tickets via RLS — stop the 406 retry loop.
         if (!user) {
-          toast('Retrouvez vos billets avec le lien reçu ou votre numéro de téléphone.', {
+          toast(tx('Retrouvez vos billets avec le lien reçu ou votre numéro de téléphone.'), {
             duration: 6000,
             icon: '🎫',
           });
@@ -664,7 +667,7 @@ export default function EnhancedBookingConfirmation() {
         }
         
         // Final attempt failed - show helpful message
-        toast('⏳ Les billets sont en cours de création. Veuillez actualiser la page dans quelques instants.', {
+        toast(tx('⏳ Les billets sont en cours de création. Veuillez actualiser la page dans quelques instants.'), {
           duration: 6000,
           icon: '⏳'
         });
@@ -710,7 +713,7 @@ export default function EnhancedBookingConfirmation() {
           if (paymentData && (paymentData.status === 'processing' || paymentData.status === 'pending')) {
             // Payment is processing - auto-retry
             if (retryCount < 10) {
-              toast('⏳ Paiement en cours de traitement. Vérification des billets...', {
+              toast(tx('⏳ Paiement en cours de traitement. Vérification des billets...'), {
                 duration: 3000,
                 icon: '⏳'
               });
@@ -720,7 +723,7 @@ export default function EnhancedBookingConfirmation() {
               return;
             } else {
               // After 10 retries, show message but don't throw error
-              toast('⏳ Paiement toujours en traitement. Vos billets apparaîtront automatiquement une fois le paiement confirmé.', {
+              toast(tx('⏳ Paiement toujours en traitement. Vos billets apparaîtront automatiquement une fois le paiement confirmé.'), {
                 duration: 8000,
                 icon: '⏳'
               });
@@ -736,7 +739,7 @@ export default function EnhancedBookingConfirmation() {
       
       // Only show error toast if not a retry attempt and not a processing payment
       if (retryCount === 0) {
-        toast.error(error.message || 'Échec du chargement des billets');
+        toast.error(tx(error.message || '') || tx('Échec du chargement des billets'));
       }
       
       setTickets([]);
@@ -770,10 +773,10 @@ export default function EnhancedBookingConfirmation() {
         URL.revokeObjectURL(url);
       }
       
-      toast.success('✅ Billets téléchargés avec succès');
+      toast.success(tx('✅ Billets téléchargés avec succès'));
     } catch (error) {
       console.error('Erreur lors du téléchargement des billets:', error);
-      toast.error('❌ Échec du téléchargement des billets');
+      toast.error(tx('❌ Échec du téléchargement des billets'));
     } finally {
       setDownloadingTicket(false);
     }
@@ -792,7 +795,7 @@ export default function EnhancedBookingConfirmation() {
     
     window.open(calendarUrl, '_blank');
     setAddedToCalendar(true);
-    toast.success('📅 Événement ajouté au calendrier !');
+    toast.success(tx('📅 Événement ajouté au calendrier !'));
   };
 
   const handleShare = () => {
@@ -803,16 +806,16 @@ export default function EnhancedBookingConfirmation() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopiedToClipboard(true);
-      toast.success('🔗 Lien copié dans le presse-papiers !');
+      toast.success(tx('🔗 Lien copié dans le presse-papiers !'));
       setTimeout(() => setCopiedToClipboard(false), 3000);
     } catch (error) {
-      toast.error('❌ Impossible de copier le lien');
+      toast.error(tx('❌ Impossible de copier le lien'));
     }
   };
 
   const formatDate = (dateString: string) => {
     const [y, m, d] = dateString.split('T')[0].split('-').map(Number);
-    return new Date(y, m - 1, d).toLocaleDateString('fr-FR', {
+    return new Date(y, m - 1, d).toLocaleDateString(dateLocale(), {
       weekday: 'long',
       year: 'numeric',
       month: 'long',
@@ -829,10 +832,10 @@ export default function EnhancedBookingConfirmation() {
             <div className="absolute inset-0 h-12 w-12 border-4 border-indigo-200 rounded-full animate-pulse mx-auto"></div>
           </div>
           <h3 className="text-xl font-semibold text-gray-900 mb-2">
-            {verifyingPayment ? 'Vérification du paiement' : 'Préparation de vos billets'}
+            {tx(verifyingPayment ? 'Vérification du paiement' : 'Préparation de vos billets')}
           </h3>
           <p className="text-gray-600">
-            {verifyingPayment ? 'Confirmation de votre transaction...' : 'Quelques instants, nous préparons tout pour vous...'}
+            {tx(verifyingPayment ? 'Confirmation de votre transaction...' : 'Quelques instants, nous préparons tout pour vous...')}
           </p>
         </div>
       </div>
@@ -846,18 +849,18 @@ export default function EnhancedBookingConfirmation() {
           <div className="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
             <Ticket className="h-12 w-12 text-gray-400" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-4">Aucun billet trouvé</h2>
+          <h2 className="text-2xl font-bold text-gray-900 mb-4">{tx("Aucun billet trouvé")}</h2>
           <p className="text-gray-600 mb-8">
             {user
-              ? "Nous n'avons pas pu trouver de billets pour cette réservation."
-              : 'Cette page est réservée aux comptes connectés. Retrouvez vos billets avec votre numéro de téléphone.'}
+              ? tx("Nous n'avons pas pu trouver de billets pour cette réservation.")
+              : tx('Cette page est réservée aux comptes connectés. Retrouvez vos billets avec votre numéro de téléphone.')}
           </p>
           <Link
             to={user ? '/events' : '/find-tickets'}
             className="inline-flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors shadow-lg hover:shadow-xl"
           >
             <ArrowLeft className="h-5 w-5" />
-            {user ? 'Parcourir les événements' : 'Retrouver mes billets'}
+            {tx(user ? 'Parcourir les événements' : 'Retrouver mes billets')}
           </Link>
         </div>
       </div>
@@ -868,7 +871,7 @@ export default function EnhancedBookingConfirmation() {
     ? formatCalendarDate(orderSummary.booking_date, { day: 'numeric', month: 'short', year: 'numeric' })
     : '';
   const paidTime = orderSummary?.booking_date?.includes('T') ? formatEventTime(orderSummary.booking_date) : '';
-  const paidAt = [paidDay, paidTime].filter(Boolean).join(' à ') || null;
+  const paidAt = [paidDay, paidTime].filter(Boolean).join(tx(' à ')) || null;
 
   return (
     <>
@@ -889,7 +892,7 @@ export default function EnhancedBookingConfirmation() {
           eventTime: ticket.event.time,
           seance: seances.get(ticket.event_date_id || rememberedSeance?.eventDateId || '') || null,
           venue: ticket.event.location,
-          holder: profile?.name || user?.email?.split('@')[0] || 'Détenteur',
+          holder: profile?.name || user?.email?.split('@')[0] || tx('Détenteur'),
           categoryName: ticket.ticket_type.name,
           price: ticket.ticket_type.price,
           qrValue: ticketQrPayload(ticket.id),
@@ -911,12 +914,12 @@ export default function EnhancedBookingConfirmation() {
       {showShareModal && (
         <div className="fixed inset-0 z-40 grid place-items-center bg-[#03061E]/50 px-4" onClick={() => setShowShareModal(false)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5" onClick={(event) => event.stopPropagation()}>
-            <p className="font-display text-[18px] font-bold">Partager</p>
+            <p className="font-display text-[18px] font-bold">{tx("Partager")}</p>
             <button type="button" onClick={handleCopyLink} className="btn btn-secondary mt-4 h-11 w-full">
-              {copiedToClipboard ? 'Lien copié' : 'Copier le lien'}
+              {tx(copiedToClipboard ? 'Lien copié' : 'Copier le lien')}
             </button>
             <button type="button" onClick={() => setShowShareModal(false)} className="mt-2 h-11 w-full text-[14px] text-ink-3">
-              Fermer
+              {tx("Fermer")}
             </button>
           </div>
         </div>

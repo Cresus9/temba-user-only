@@ -1,3 +1,4 @@
+import { dateLocale } from '../i18n/locale';
 /**
  * Cinéma : séances d'un film (event_dates) et prix par séance.
  * Pure helpers, no network. Dates are YYYY-MM-DD read with parseLocalDate.
@@ -147,9 +148,9 @@ export function seanceExtras(s: { hall?: string | null; version?: string | null;
   return [s.hall, s.version, s.format].filter(Boolean).join(' · ');
 }
 
-const weekdayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'short' });
-const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
-const longFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const weekdayFmt = { format: (d: Date) => new Intl.DateTimeFormat(dateLocale(), { weekday: 'short' }).format(d) };
+const monthFmt = { format: (d: Date) => new Intl.DateTimeFormat(dateLocale(), { month: 'short' }).format(d) };
+const longFmt = { format: (d: Date) => new Intl.DateTimeFormat(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(d) };
 
 export function weekdayShort(iso: string): string {
   return weekdayFmt.format(parseLocalDate(iso)).replace('.', '');

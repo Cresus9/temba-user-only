@@ -1,31 +1,48 @@
-import React from 'react';
 import { useTranslation } from '../../context/TranslationContext';
-import { Globe } from 'lucide-react';
 
-const LANGUAGE_NAMES = {
-  en: 'English',
-  fr: 'Français'
-};
+const OPTIONS = [
+  { code: 'fr', label: 'FR', name: 'Français' },
+  { code: 'en', label: 'EN', name: 'English' },
+] as const;
 
-export default function LanguageSelector() {
-  const { locale, setLocale, availableLocales } = useTranslation();
-
+/** Compact FR | EN switch. `tone="dark"` is for the transparent header over the blue hero. */
+export default function LanguageSelector({
+  tone = 'light',
+  className = '',
+}: {
+  tone?: 'light' | 'dark';
+  className?: string;
+}) {
+  const { locale, setLocale } = useTranslation();
+  const dark = tone === 'dark';
   return (
-    <div className="relative inline-block">
-      <div className="flex items-center gap-2">
-        <Globe className="h-5 w-5 text-gray-400" />
-        <select
-          value={locale}
-          onChange={(e) => setLocale(e.target.value)}
-          className="appearance-none bg-transparent border border-gray-200 rounded-lg py-1 pl-2 pr-8 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        >
-          {availableLocales.map((code) => (
-            <option key={code} value={code}>
-              {LANGUAGE_NAMES[code as keyof typeof LANGUAGE_NAMES]}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div
+      role="group"
+      aria-label={locale === 'en' ? 'Language' : 'Langue'}
+      className={`inline-flex h-8 shrink-0 items-center rounded-lg border text-[12.5px] font-semibold ${dark ? 'border-white/30' : 'border-line'} ${className}`}
+    >
+      {OPTIONS.map((option, index) => {
+        const on = locale === option.code;
+        return (
+          <span key={option.code} className="inline-flex h-full items-center">
+            {index > 0 && <span aria-hidden className={`h-3.5 w-px ${dark ? 'bg-white/30' : 'bg-line'}`} />}
+            <button
+              type="button"
+              lang={option.code}
+              aria-pressed={on}
+              aria-label={option.name}
+              onClick={() => setLocale(option.code)}
+              className={`h-full px-2 transition-colors ${
+                on
+                  ? dark ? 'text-white' : 'text-ink'
+                  : dark ? 'text-white/55 hover:text-white' : 'text-ink-4 hover:text-ink'
+              }`}
+            >
+              {option.label}
+            </button>
+          </span>
+        );
+      })}
     </div>
   );
 }

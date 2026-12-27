@@ -44,6 +44,8 @@ import { categoryLabelFr } from '../utils/labels';
 import { usePhoneLayout } from '../hooks/usePhoneLayout';
 import { isMetaInAppBrowser } from '../utils/inAppBrowser';
 import SessionExpiredBanner from '../components/auth/SessionExpiredBanner';
+import { useTranslation, useTx } from '../context/TranslationContext';
+import { displayDayRange } from '../i18n/dates';
 
 interface EventDate {
   id: string;
@@ -195,6 +197,8 @@ async function fetchEventDates(eventId: string): Promise<EventDate[]> {
 }
 
 export default function EventDetails() {
+  const { locale } = useTranslation();
+  const tx = useTx();
   const { id, eventId } = useParams<{ id?: string; eventId?: string }>();
   const eventIdOrSlug = eventId || id;
   const navigate = useNavigate();
@@ -368,7 +372,7 @@ export default function EventDetails() {
       } catch (err) {
         if (cancelled) return;
         console.error("Erreur lors du chargement de l'événement:", err);
-        toast.error("Échec du chargement des détails de l'événement");
+        toast.error(tx("Échec du chargement des détails de l'événement"));
         navigate('/events');
       } finally {
         if (!cancelled) setLoading(false);
@@ -472,9 +476,9 @@ export default function EventDetails() {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(eventUrl ?? window.location.href);
-      toast.success('Lien copié');
+      toast.success(tx('Lien copié'));
     } catch {
-      toast.error('Le lien n’a pas pu être copié');
+      toast.error(tx('Le lien n’a pas pu être copié'));
     }
   };
 
@@ -501,8 +505,8 @@ export default function EventDetails() {
   if (!event) {
     return (
       <div className="px-4 py-20 text-center">
-        <h2 className="font-display text-[28px] font-bold text-ink">Événement introuvable</h2>
-        <Link to="/events" className="mt-4 inline-flex h-11 items-center rounded-[10px] bg-brand px-5 text-[15px] font-semibold text-white">Voir les événements</Link>
+        <h2 className="font-display text-[28px] font-bold text-ink">{tx("Événement introuvable")}</h2>
+        <Link to="/events" className="mt-4 inline-flex h-11 items-center rounded-[10px] bg-brand px-5 text-[15px] font-semibold text-white">{tx("Voir les événements")}</Link>
       </div>
     );
   }
@@ -516,7 +520,7 @@ export default function EventDetails() {
   const ticketsPending = event.ticket_types === undefined;
   const cinemaFrom = cinema && !ticketsPending ? lowestPrice(cinema.seances, (event.ticket_types ?? []).map((t) => t.id)) : null;
   const cinemaPriceLine = cinema && cinemaFrom != null && mode !== 'none'
-    ? `Dès ${fcfa(cinemaFrom)}${mode === 'soon' ? ' · vente pas encore ouverte' : ''}`
+    ? tx(`Dès ${fcfa(cinemaFrom)}${mode === 'soon' ? ' · vente pas encore ouverte' : ''}`)
     : '';
   const film = cinema?.film ?? null;
   const filmFacts = film
@@ -540,7 +544,7 @@ export default function EventDetails() {
   const when = event.is_permanent
     ? 'Ouvert tous les jours'
     : daySpan.first && daySpan.last && daySpan.first !== daySpan.last
-      ? frDayRange(daySpan.first, daySpan.last)
+      ? (locale === 'en' ? displayDayRange(daySpan.first, daySpan.last) : frDayRange(daySpan.first, daySpan.last))
       : formatCalendarDate(scheduleDates[0]?.date || event.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, tz);
   const clock = formatShowtimeList(scheduleDates) || formatEventTime(scheduleDates[0]?.start_time || event.time);
   // "sam. 19 déc. → dim. 20 déc." like the app. formatCalendarDate reads the ISO day without new Date("YYYY-MM-DD").
@@ -610,31 +614,31 @@ export default function EventDetails() {
                   sizes="90vw"
                   onLoad={() => setHeroLoaded(true)}
                   onError={() => (heroOriginal ? setHeroLoaded(true) : setHeroOriginal(true))}
-                  alt={`Affiche ${event.title}`}
+                  alt={tx(`Affiche ${event.title}`)}
                   decoding="async"
                   className={`mx-auto max-h-[210px] w-auto max-w-full rounded-[12px] object-contain shadow-[0_8px_28px_rgba(0,0,0,0.35)] ${heroLoaded ? '' : 'min-h-[210px]'}`}
                 />
               ) : null}
               <div className="w-full min-w-0 text-white [&_h1]:!text-white [&_p]:!text-white">
-                {kindLabel && <p className="text-[12px] font-semibold uppercase tracking-[0.04em] !text-white/70">{categoryLabelFr(kindLabel)}</p>}
+                {kindLabel && <p className="text-[12px] font-semibold uppercase tracking-[0.04em] !text-white/70">{tx(categoryLabelFr(kindLabel))}</p>}
                 <h1 className="mt-0.5 font-display text-[21px] font-bold leading-[1.12] tracking-[-0.02em] !text-white">{event.title}</h1>
                 <p className="mt-2 flex items-start gap-1.5 text-[14px] leading-snug !text-white">
                   <CalendarBlank size={16} className="mt-0.5 shrink-0" />
-                  <span>{phoneWhen}{clock && !event.is_permanent ? ` · ${clock}` : ''}</span>
+                  <span>{tx(phoneWhen)}{clock && !event.is_permanent ? ` · ${clock}` : ''}</span>
                 </p>
                 <p className="mt-1 flex items-start gap-1.5 text-[14px] leading-snug !text-white">
                   <MapPin size={16} className="mt-0.5 shrink-0" />
-                  <span className="min-w-0">{place.label}</span>
+                  <span className="min-w-0">{tx(place.label)}</span>
                 </p>
               </div>
             </div>
           </div>
         ) : (
         <div className="relative px-5 py-6 min-[1280px]:px-16 min-[1280px]:py-8 min-[1440px]:px-20 lg:pr-[460px]">
-          <nav aria-label="Fil d'Ariane" className="flex flex-wrap items-center gap-1.5 text-[13px] text-white/70">
-            <Link to="/" className="hover:text-white">Accueil</Link>
+          <nav aria-label={tx("Fil d'Ariane")} className="flex flex-wrap items-center gap-1.5 text-[13px] text-white/70">
+            <Link to="/" className="hover:text-white">{tx("Accueil")}</Link>
             <CaretRight size={12} />
-            <Link to="/events" className="hover:text-white">Événements</Link>
+            <Link to="/events" className="hover:text-white">{tx("Événements")}</Link>
             {place.city && (<><CaretRight size={12} /><span>{place.city}</span></>)}
             <CaretRight size={12} />
             <span className="truncate text-white">{event.title}</span>
@@ -646,35 +650,35 @@ export default function EventDetails() {
               sizes="(min-width: 640px) 340px, 100vw"
               onLoad={() => setHeroLoaded(true)}
               onError={() => (heroOriginal ? setHeroLoaded(true) : setHeroOriginal(true))}
-              alt={`Affiche ${event.title}`}
+              alt={tx(`Affiche ${event.title}`)}
               className={`max-h-[340px] w-auto max-w-full rounded-[10px] object-contain sm:max-h-[425px] sm:max-w-[340px] ${heroLoaded ? '' : 'min-h-[340px] sm:min-h-[425px]'}`} />
             <div className="min-w-0 pb-1 text-white [&_h1]:!text-white [&_p]:!text-white">
               <div className="flex flex-wrap items-center gap-2">
                 {badges.map((badge) => (
-                  <span key={badge.label} className={`rounded-md px-2 py-1 text-[12px] font-semibold ${badge.kind === 'featured' ? 'bg-[#F6B84A] text-ink' : 'bg-white/15 text-white'}`}>{badge.label}</span>
+                  <span key={badge.label} className={`rounded-md px-2 py-1 text-[12px] font-semibold ${badge.kind === 'featured' ? 'bg-[#F6B84A] text-ink' : 'bg-white/15 text-white'}`}>{tx(badge.label)}</span>
                 ))}
-                {kindLabel && <span className="text-[13px] font-semibold text-white/75">{categoryLabelFr(kindLabel)}</span>}
+                {kindLabel && <span className="text-[13px] font-semibold text-white/75">{tx(categoryLabelFr(kindLabel))}</span>}
               </div>
               <h1 className="mt-3 font-display text-[28px] font-bold leading-[1.05] tracking-[-0.03em] !text-white min-[1280px]:text-[38px] min-[1440px]:text-[44px]">{event.title}</h1>
-              <p className="mt-4 flex items-center gap-2 text-[16px] !text-white"><CalendarBlank size={18} /> {when}</p>
+              <p className="mt-4 flex items-center gap-2 text-[16px] !text-white"><CalendarBlank size={18} /> {tx(when)}</p>
               {clock && !event.is_permanent && (
                 <p className="mt-2 flex items-start gap-2 text-[16px] !text-white">
                   <Clock size={18} className="mt-0.5" />
-                  <span>{clock}<small className="mt-0.5 block text-[12.5px] text-white/65">Heure de Ouagadougou</small></span>
+                  <span>{clock}<small className="mt-0.5 block text-[12.5px] text-white/65">{tx("Heure de Ouagadougou")}</small></span>
                 </p>
               )}
-              <p className="mt-2 flex items-center gap-2 text-[16px] !text-white"><MapPin size={18} /> {place.label}</p>
+              <p className="mt-2 flex items-center gap-2 text-[16px] !text-white"><MapPin size={18} /> {tx(place.label)}</p>
               <p className="mt-4 text-[18px] font-semibold !text-white">
                 {ticketsPending
                   ? <span className="inline-block h-5 w-36 animate-pulse rounded bg-white/20" aria-hidden />
-                  : cinemaPriceLine || <DetailHeroPrice event={event} mode={mode} fallback={heroPriceLine(event, mode)} />}
+                  : (cinemaPriceLine ? tx(cinemaPriceLine) : '') || <DetailHeroPrice event={event} mode={mode} fallback={heroPriceLine(event, mode)} />}
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
-                <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><WhatsappLogo size={16} /> Partager</button>
+                <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><WhatsappLogo size={16} /> {tx("Partager")}</button>
                 {!event.is_permanent && (
-                  <button type="button" onClick={addToCalendar} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><CalendarBlank size={16} /> Ajouter au calendrier</button>
+                  <button type="button" onClick={addToCalendar} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><CalendarBlank size={16} /> {tx("Ajouter au calendrier")}</button>
                 )}
-                <button type="button" onClick={copyLink} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><Copy size={16} /> Copier le lien</button>
+                <button type="button" onClick={copyLink} className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white/10 px-3 text-[14px] font-semibold text-white"><Copy size={16} /> {tx("Copier le lien")}</button>
               </div>
             </div>
           </div>
@@ -692,31 +696,31 @@ export default function EventDetails() {
         <div className="order-2 min-w-0 space-y-10 min-[1280px]:order-1">
           {phone && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><WhatsappLogo size={16} /> Partager</button>
+              <button type="button" onClick={shareWhatsApp} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><WhatsappLogo size={16} /> {tx("Partager")}</button>
               {!event.is_permanent && (
-                <button type="button" onClick={addToCalendar} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><CalendarBlank size={16} /> Calendrier</button>
+                <button type="button" onClick={addToCalendar} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><CalendarBlank size={16} /> {tx("Calendrier")}</button>
               )}
-              <button type="button" onClick={copyLink} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><Copy size={16} /> Copier le lien</button>
+              <button type="button" onClick={copyLink} className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-line px-3 text-[14px] font-semibold"><Copy size={16} /> {tx("Copier le lien")}</button>
             </div>
           )}
           {event.description && (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">À propos</h2>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("À propos")}</h2>
               <p className={`mt-3 whitespace-pre-line text-[15.5px] leading-relaxed text-ink-2 ${aboutOpen ? '' : 'overflow-hidden'}`} style={aboutOpen ? undefined : { display: '-webkit-box', WebkitLineClamp: 9, WebkitBoxOrient: 'vertical' }}>{event.description}</p>
-              <button type="button" onClick={() => setAboutOpen((open) => !open)} className="mt-2 text-[14px] font-semibold text-brand">{aboutOpen ? 'Réduire' : 'Lire la suite'}</button>
+              <button type="button" onClick={() => setAboutOpen((open) => !open)} className="mt-2 text-[14px] font-semibold text-brand">{aboutOpen ? tx('Réduire') : tx('Lire la suite')}</button>
             </section>
           )}
 
           {artists.length > 0 && (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">À l’affiche</h2>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("À l’affiche")}</h2>
               <div className="mt-4 flex flex-wrap gap-3">
                 {artists.map((artist) => (
                   <Link key={artist.id} to={`/artists/${artist.slug || artist.id}`} className="flex items-center gap-3 rounded-2xl border border-line px-3 py-2">
                     {artist.photo_url ? <img src={resizedImageUrl(artist.photo_url, 144) || artist.photo_url} onError={(e) => { if (e.currentTarget.src !== artist.photo_url) e.currentTarget.src = artist.photo_url; }} alt="" width={48} height={48} loading="lazy" decoding="async" className="h-12 w-12 rounded-full object-cover" /> : <span className="grid h-12 w-12 place-items-center rounded-full bg-surf font-semibold">{artist.name?.charAt(0)}</span>}
                     <span>
                       <b className="block text-[15px]">{artist.name}</b>
-                      <small className="text-[13px] text-ink-3">{[ARTIST_ROLE_FR[artist.role] || artist.role, artist.genre].filter(Boolean).join(' · ')}</small>
+                      <small className="text-[13px] text-ink-3">{[tx(ARTIST_ROLE_FR[artist.role] || artist.role), artist.genre].filter(Boolean).join(' · ')}</small>
                     </span>
                   </Link>
                 ))}
@@ -726,12 +730,12 @@ export default function EventDetails() {
 
           {filmFacts.length > 0 && (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Le film</h2>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("Le film")}</h2>
               <dl className="mt-3 grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-2">
                 {filmFacts.map(([label, value]) => (
                   <div key={label} className="bg-white px-4 py-3">
-                    <dt className="text-[12px] text-ink-3">{label}</dt>
-                    <dd className="mt-0.5 text-[14.5px] font-semibold">{value}</dd>
+                    <dt className="text-[12px] text-ink-3">{tx(label)}</dt>
+                    <dd className="mt-0.5 text-[14.5px] font-semibold">{tx(value)}</dd>
                   </div>
                 ))}
               </dl>
@@ -740,16 +744,16 @@ export default function EventDetails() {
 
           {event.is_permanent ? (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Horaires</h2>
-              <p className="mt-2 text-[15px] text-ink-2">{hoursLine(eventDates)}</p>
-              <p className="text-[13px] text-ink-3">Heures de Ouagadougou.</p>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("Horaires")}</h2>
+              <p className="mt-2 text-[15px] text-ink-2">{tx(hoursLine(eventDates))}</p>
+              <p className="text-[13px] text-ink-3">{tx("Heures de Ouagadougou.")}</p>
             </section>
           ) : !cinema && scheduleDates.length > 1 && mode !== 'open' && (
             <section>
               <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">
                 {groupedSchedule ? 'Séances prévues' : 'Dates & horaires'}
               </h2>
-              <p className="mt-1 text-[13px] text-ink-3">Heures de Ouagadougou.</p>
+              <p className="mt-1 text-[13px] text-ink-3">{tx("Heures de Ouagadougou.")}</p>
               {groupedSchedule ? (
                 <div className="mt-3 space-y-4">
                   {scheduleGroups.map((group) => (
@@ -780,44 +784,44 @@ export default function EventDetails() {
           )}
 
           <section>
-            <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Lieu</h2>
+            <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("Lieu")}</h2>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line px-4 py-4">
               <p className="flex items-start gap-2"><MapPin size={18} className="mt-0.5 text-brand" /><span><b className="block">{place.venue}</b><span className="text-[14px] text-ink-3">{place.city}</span></span></p>
               <div className="flex gap-2">
-                <a href={maps} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-[10px] border border-line px-3 text-[14px] font-semibold">Ouvrir dans Maps</a>
-                {venue?.slug && <Link to={`/venues/${venue.slug}`} className="inline-flex h-10 items-center rounded-[10px] border border-line px-3 text-[14px] font-semibold">Voir le lieu</Link>}
+                <a href={maps} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-[10px] border border-line px-3 text-[14px] font-semibold">{tx("Ouvrir dans Maps")}</a>
+                {venue?.slug && <Link to={`/venues/${venue.slug}`} className="inline-flex h-10 items-center rounded-[10px] border border-line px-3 text-[14px] font-semibold">{tx("Voir le lieu")}</Link>}
               </div>
             </div>
           </section>
 
           {org?.business_name && (
             <section>
-              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Organisateur</h2>
+              <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("Organisateur")}</h2>
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="flex items-center gap-3">
                   <OrganizerAvatar name={org.business_name} logoUrl={org.logo_url} />
-                  <span><b className="block">{org.business_name}</b><span className="text-[14px] text-ink-3">{org.verified ? 'Organisateur vérifié' : 'Organisateur'}</span></span>
+                  <span><b className="block">{org.business_name}</b><span className="text-[14px] text-ink-3">{org.verified ? tx('Organisateur vérifié') : tx('Organisateur')}</span></span>
                 </p>
-                {org.slug && <Link to={`/organizers/${org.slug}`} className="text-[14px] font-semibold text-brand">Voir ses événements</Link>}
+                {org.slug && <Link to={`/organizers/${org.slug}`} className="text-[14px] font-semibold text-brand">{tx("Voir ses événements")}</Link>}
               </div>
             </section>
           )}
 
           <section>
-            <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">Infos pratiques</h2>
+            <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx("Infos pratiques")}</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <p className="flex gap-3 text-[14.5px]"><DeviceMobile size={20} className="shrink-0 text-brand" /><span><b className="block">Billet sur votre téléphone</b>Un QR par billet, à présenter à l’entrée, même sans réseau.</span></p>
-              <p className="flex gap-3 text-[14.5px]"><CreditCard size={20} className="shrink-0 text-brand" /><span><b className="block">Paiement en FCFA</b>Orange Money, Moov Money ou carte.</span></p>
-              <p className="flex gap-3 text-[14.5px]"><SealCheck size={20} className="shrink-0 text-brand" /><span><b className="block">Prix officiel</b>Billets vendus par l’organisateur, au prix officiel.</span></p>
-              <p className="flex gap-3 text-[14.5px]"><ChatCircle size={20} className="shrink-0 text-brand" /><span><b className="block">Une question ?</b>WhatsApp Temba 7j/7 · +226 74 75 08 15.</span></p>
+              <p className="flex gap-3 text-[14.5px]"><DeviceMobile size={20} className="shrink-0 text-brand" /><span><b className="block">{tx("Billet sur votre téléphone")}</b>{tx("Un QR par billet, à présenter à l’entrée, même sans réseau.")}</span></p>
+              <p className="flex gap-3 text-[14.5px]"><CreditCard size={20} className="shrink-0 text-brand" /><span><b className="block">{tx("Paiement en FCFA")}</b>{tx("Orange Money, Moov Money ou carte.")}</span></p>
+              <p className="flex gap-3 text-[14.5px]"><SealCheck size={20} className="shrink-0 text-brand" /><span><b className="block">{tx("Prix officiel")}</b>{tx("Billets vendus par l’organisateur, au prix officiel.")}</span></p>
+              <p className="flex gap-3 text-[14.5px]"><ChatCircle size={20} className="shrink-0 text-brand" /><span><b className="block">{tx("Une question ?")}</b>{tx("WhatsApp Temba 7j/7 · +226 74 75 08 15.")}</span></p>
             </div>
           </section>
 
           {related.length > 0 && (
             <section className="max-w-full min-w-0">
               <div className="mb-3 flex items-end justify-between">
-                <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{kind === 'concert' ? `Autres concerts à ${city}` : `Aussi à ${city}`}</h2>
-                <Link to="/events" className="text-[14px] font-semibold text-brand">Tout voir</Link>
+                <h2 className="font-display text-[20px] font-bold min-[1280px]:text-[24px]">{tx(kind === 'concert' ? `Autres concerts à ${city}` : `Aussi à ${city}`)}</h2>
+                <Link to="/events" className="text-[14px] font-semibold text-brand">{tx("Tout voir")}</Link>
               </div>
               <div className="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden">
                 {related.map((item, index) => (

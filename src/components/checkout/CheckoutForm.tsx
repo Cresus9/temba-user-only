@@ -31,6 +31,7 @@ import WhatsAppMarketingOptIn from './WhatsAppMarketingOptIn';
 import { recordWhatsAppMarketingOptIn } from '../../services/whatsappMarketingService';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 import { isAuthRecoveryError, isSessionExpiredError } from '../../lib/sessionLifecycle';
+import { useTx } from '../../context/TranslationContext';
 
 const DEFAULT_DIAL_CODE = '+226';
 
@@ -80,6 +81,7 @@ export default function CheckoutForm({
   onSuccess,
   onCreateAccount,
 }: CheckoutFormProps) {
+  const tx = useTx();
   const { user, profile, login, sessionExpired } = useAuth();
   // Single date: event_date_id as before. Several dates: event_date_id null + line_allocations.
   const { event_date_id: eventDateId, line_allocations: lineAllocations } = orderDateFields(eventDateIdProp, lineAllocationsProp);
@@ -284,7 +286,7 @@ export default function CheckoutForm({
           console.log('✅ FX Quote fetched successfully:', quote);
         } catch (error: any) {
           console.error('❌ Failed to fetch FX quote:', error);
-          toast('Taux de change indisponible pour le moment. Vous pouvez continuer le paiement.', {
+          toast(tx('Taux de change indisponible pour le moment. Vous pouvez continuer le paiement.'), {
             icon: 'ℹ️',
           });
         } finally {
@@ -357,7 +359,7 @@ export default function CheckoutForm({
       
     } catch (error: any) {
       console.error('❌ [CHECKOUT] Error handling Stripe payment success:', error);
-      toast.error('Erreur lors du traitement du paiement');
+      toast.error(tx('Erreur lors du traitement du paiement'));
       setIsProcessing(false);
     }
   };
@@ -380,7 +382,7 @@ export default function CheckoutForm({
     
     if (!user) {
       console.error('❌ [FREE] No user');
-      toast.error('Veuillez vous connecter pour continuer');
+      toast.error(tx('Veuillez vous connecter pour continuer'));
       return;
     }
 
@@ -396,7 +398,7 @@ export default function CheckoutForm({
       });
 
       if (!result.success || !result.orderId) {
-        throw new Error(result.error || 'Échec de la création de la commande');
+        throw new Error(result.error || tx('Échec de la création de la commande'));
       }
 
       console.log('✅ [FREE] Order created:', result.orderId);
@@ -409,7 +411,7 @@ export default function CheckoutForm({
       }
 
       // Show success message
-      toast.success('Réservation confirmée. Vos billets sont prêts.');
+      toast.success(tx('Réservation confirmée. Vos billets sont prêts.'));
 
       // Redirect to confirmation page
       onSuccess(result.orderId);
@@ -417,9 +419,9 @@ export default function CheckoutForm({
     } catch (error: any) {
       console.error('❌ [FREE] Reservation error:', error);
       if (isSessionExpiredError(error) || isAuthRecoveryError(error)) {
-        toast('Votre session a expiré. Achat possible sans compte.');
+        toast(tx('Votre session a expiré. Achat possible sans compte.'));
       } else {
-        toast.error(error.message || 'Échec de la réservation');
+        toast.error(tx(error.message || '') || tx('Échec de la réservation'));
       }
     } finally {
       setIsProcessing(false);
@@ -441,8 +443,8 @@ export default function CheckoutForm({
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         const emailTyped = formData.email.trim();
         if (emailTyped && !emailRegex.test(emailTyped)) {
-          toast.error('Veuillez entrer une adresse email valide');
-          setEmailError('Adresse email invalide. Vérifiez-la.');
+          toast.error(tx('Veuillez entrer une adresse email valide'));
+          setEmailError(tx('Adresse email invalide. Vérifiez-la.'));
           focusField('guest-checkout-email');
           return false;
         }
@@ -452,14 +454,14 @@ export default function CheckoutForm({
         const emailOk = emailRegex.test(emailTyped);
         if (formData.phone.trim() && isBurkinaDialCode(phoneCountryCode) && !phoneOk) {
           const cardPhoneError = burkinaPhoneValidationMessage(formData.phone, phoneCountryCode);
-          toast.error(cardPhoneError || 'Veuillez entrer un numéro de téléphone valide');
+          toast.error(cardPhoneError || tx('Veuillez entrer un numéro de téléphone valide'));
           setPhoneError(cardPhoneError);
           focusField('guest-checkout-phone');
           return false;
         }
         if (!emailOk && !phoneOk) {
-          toast.error('Pour la carte, entrez un e-mail ou un numéro de téléphone');
-          setEmailError('Entrez un e-mail ou un numéro de téléphone.');
+          toast.error(tx('Pour la carte, entrez un e-mail ou un numéro de téléphone'));
+          setEmailError(tx('Entrez un e-mail ou un numéro de téléphone.'));
           focusField('guest-checkout-email');
           return false;
         }
@@ -482,13 +484,13 @@ export default function CheckoutForm({
       
       if (!formData.provider) {
         console.error('❌ [VALIDATE] Missing provider');
-        toast.error('Veuillez sélectionner un fournisseur de paiement');
+        toast.error(tx('Veuillez sélectionner un fournisseur de paiement'));
         return false;
       }
       if (!formData.phone) {
         console.error('❌ [VALIDATE] Missing phone');
-        toast.error('Veuillez entrer votre numéro de téléphone');
-        setPhoneError('Entrez votre numéro.');
+        toast.error(tx('Veuillez entrer votre numéro de téléphone'));
+        setPhoneError(tx('Entrez votre numéro.'));
         focusField('checkout-mm-phone');
         return false;
       }
@@ -505,8 +507,8 @@ export default function CheckoutForm({
       }
       if (!isValidPhone(fullPhone)) {
         console.error('❌ [VALIDATE] Invalid phone format:', fullPhone);
-        toast.error('Veuillez entrer un numéro de téléphone valide');
-        setPhoneError('Numéro invalide. Vérifiez-le.');
+        toast.error(tx('Veuillez entrer un numéro de téléphone valide'));
+        setPhoneError(tx('Numéro invalide. Vérifiez-le.'));
         focusField('checkout-mm-phone');
         return false;
       }
@@ -523,30 +525,30 @@ export default function CheckoutForm({
       }
     } else {
       if (!formData.cardNumber || !formData.expiryDate || !formData.cvv || !formData.cardholderName) {
-        toast.error('Veuillez entrer tous les détails de la carte');
+        toast.error(tx('Veuillez entrer tous les détails de la carte'));
         return false;
       }
       // Validate card number format (basic check)
       const cardNumberRegex = /^[0-9]{16}$/;
       if (!cardNumberRegex.test(formData.cardNumber.replace(/\s+/g, ''))) {
-        toast.error('Veuillez entrer un numéro de carte valide');
+        toast.error(tx('Veuillez entrer un numéro de carte valide'));
         return false;
       }
       // Validate expiry date format (MM/YY)
       const expiryRegex = /^(0[1-9]|1[0-2])\/([0-9]{2})$/;
       if (!expiryRegex.test(formData.expiryDate)) {
-        toast.error('Veuillez entrer une date d\'expiration valide (MM/AA)');
+        toast.error(tx('Veuillez entrer une date d\'expiration valide (MM/AA)'));
         return false;
       }
       // Validate CVV format
       const cvvRegex = /^[0-9]{3,4}$/;
       if (!cvvRegex.test(formData.cvv)) {
-        toast.error('Veuillez entrer un CVV valide');
+        toast.error(tx('Veuillez entrer un CVV valide'));
         return false;
       }
       // Validate cardholder name
       if (formData.cardholderName.trim().length < 2) {
-        toast.error('Veuillez entrer le nom du titulaire de la carte');
+        toast.error(tx('Veuillez entrer le nom du titulaire de la carte'));
         return false;
       }
     }
@@ -560,7 +562,7 @@ export default function CheckoutForm({
         ? `${loginCountryCode}${loginId.replace(/\s/g, '')}`
         : loginId.trim();
     if (loginMethod === 'phone' && !isValidPhone(identifier)) {
-      toast.error('Numéro invalide');
+      toast.error(tx('Numéro invalide'));
       return;
     }
     if (loginMethod === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
@@ -568,13 +570,13 @@ export default function CheckoutForm({
       return;
     }
     if (!loginPassword) {
-      toast.error('Entrez votre mot de passe');
+      toast.error(tx('Entrez votre mot de passe'));
       return;
     }
     setLoginBusy(true);
     try {
       await login(identifier, loginPassword);
-      toast.success('Connecté. Finalisez le paiement.');
+      toast.success(tx('Connecté. Finalisez le paiement.'));
     } catch (err: any) {
       toast.error(err.message || 'Connexion impossible');
     } finally {
@@ -628,7 +630,7 @@ export default function CheckoutForm({
       if (selectedSavedMethod && !useNewMethod) {
         const savedMethod = savedMethods.find(m => m.id === selectedSavedMethod);
         if (!savedMethod) {
-          throw new Error('Méthode de paiement sauvegardée non trouvée');
+          throw new Error(tx('Méthode de paiement sauvegardée non trouvée'));
         }
         
         actualPaymentMethod = savedMethod.method_type === 'mobile_money' ? 'MOBILE_MONEY' : 'CARD';
@@ -713,9 +715,9 @@ export default function CheckoutForm({
           } else if (result.orderId) {
             clearCartForEvent(eventId, 'CheckoutForm');
             onSuccess(result.orderId);
-            toast.success('Commande créée avec succès !');
+            toast.success(tx('Commande créée avec succès !'));
           } else {
-            throw new Error('Aucun ID de commande retourné');
+            throw new Error(tx('Aucun ID de commande retourné'));
           }
           return;
         }
@@ -758,14 +760,14 @@ export default function CheckoutForm({
           // Clear cart after successful order creation
           const cleared = clearCartForEvent(eventId, 'CheckoutForm');
           if (cleared) {
-            toast.success('🛒 Panier vidé après commande créée');
+            toast.success(tx('🛒 Panier vidé après commande créée'));
           }
           
           // Fallback to success page
           onSuccess(result.orderId);
-          toast.success('Commande créée avec succès !');
+          toast.success(tx('Commande créée avec succès !'));
         } else {
-          throw new Error('Aucun ID de commande retourné');
+          throw new Error(tx('Aucun ID de commande retourné'));
         }
         return; // Exit early for card payments
       }
@@ -903,7 +905,7 @@ export default function CheckoutForm({
         }
         const needCode = describeMobileMoneyError({ code: 'PRE_AUTH_REQUIRED' }, { amount: grandTotal, provider: 'orange' });
         setPayError(needCode);
-        setOtpError('Entrez le code à 6 chiffres reçu par SMS.');
+        setOtpError(tx('Entrez le code à 6 chiffres reçu par SMS.'));
         trackCheckoutEvent('payment_failed', { provider: 'orange', error_code: 'PRE_AUTH_REQUIRED', error_kind: 'otp', stage: 'create_payment' });
         setIsProcessing(false);
         window.setTimeout(() => focusField('checkout-otp'), 100);
@@ -938,7 +940,7 @@ export default function CheckoutForm({
       // Fallback: redirect to success page if no payment URL
       const paymentId = pawapayResponse.payment_id;
       if (!paymentId) {
-        throw new Error('payment_id manquant dans la réponse pawaPay');
+        throw new Error(tx('payment_id manquant dans la réponse pawaPay'));
       }
       const statusUrl = `${window.location.origin}/payment/${encodeURIComponent(
         paymentId
@@ -948,7 +950,7 @@ export default function CheckoutForm({
     } catch (error: any) {
       console.error('Erreur de paiement:', error);
       if (isSessionExpiredError(error) || isAuthRecoveryError(error)) {
-        toast('Votre session a expiré. Achat possible sans compte.');
+        toast(tx('Votre session a expiré. Achat possible sans compte.'));
         setIsProcessing(false);
         return;
       }
@@ -967,7 +969,7 @@ export default function CheckoutForm({
           amount: Math.round(grandTotal),
         });
         if (friendly.kind === 'otp') {
-          setOtpError('Entrez un nouveau code à 6 chiffres.');
+          setOtpError(tx('Entrez un nouveau code à 6 chiffres.'));
           setFormData(prev => ({ ...prev, preAuthorisationCode: '' }));
           window.setTimeout(() => focusField('checkout-otp'), 100);
         } else {
@@ -975,7 +977,7 @@ export default function CheckoutForm({
         }
       } else {
         trackCheckoutEvent('payment_failed', { method: 'card', error_code: error?.code || 'UNKNOWN', stage: 'create_payment' });
-        toast.error(error.message || 'Échec du traitement de la commande');
+        toast.error(tx(error.message || '') || tx('Échec du traitement de la commande'));
       }
     } finally {
       setIsProcessing(false);
@@ -996,15 +998,15 @@ export default function CheckoutForm({
             <div className="grid place-items-center w-14 h-14 rounded-full bg-green-50 mx-auto mb-3 ring-1 ring-green-200">
               <Gift className="h-7 w-7 text-green-600" />
             </div>
-            <p className="eyebrow !mb-1">Prix bientôt disponible</p>
+            <p className="eyebrow !mb-1">{tx("Prix bientôt disponible")}</p>
             <h2
               className="!text-[22px] !leading-[1.15] text-ink font-bold tracking-tight !mb-1.5"
               style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
             >
-              Aucun paiement requis
+              {tx("Aucun paiement requis")}
             </h2>
             <p className="text-[13px] text-ink-mute">
-              Réservez gratuitement vos billets en un clic.
+              {tx("Réservez gratuitement vos billets en un clic.")}
             </p>
           </div>
 
@@ -1012,27 +1014,27 @@ export default function CheckoutForm({
           <div className="bg-cream rounded-xl2 border border-line p-4 mb-4">
             <p className="eyebrow !mb-3 inline-flex items-center gap-1.5">
               <Ticket className="h-3.5 w-3.5 text-brand" />
-              Récapitulatif
+              {tx("Récapitulatif")}
             </p>
             <div className="space-y-1.5">
               {pricedSelections.filter(s => s.quantity > 0).map((selection) => (
                 <div key={selection.ticket_type_id} className="flex justify-between text-[13px]">
                   <span className="text-ink-mute tabular-nums">
-                    {selection.quantity}× Billet
+                    {selection.quantity}{tx("× Billet")}
                   </span>
                   <span className="font-bold text-ink uppercase tracking-[0.04em] text-[12px]">
-                    Prix bientôt disponible
+                    {tx("Prix bientôt disponible")}
                   </span>
                 </div>
               ))}
             </div>
             <div className="border-t border-line mt-3 pt-2.5 flex justify-between items-baseline">
-              <span className="text-[13px] font-bold text-ink">Total</span>
+              <span className="text-[13px] font-bold text-ink">{tx("Total")}</span>
               <span
                 className="text-[18px] font-bold text-green-600 tracking-tight"
                 style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
               >
-                Prix bientôt disponible
+                {tx("Prix bientôt disponible")}
               </span>
             </div>
           </div>
@@ -1041,8 +1043,8 @@ export default function CheckoutForm({
           <div className="flex items-start gap-2.5 p-3 bg-brand-50 border border-brand/20 rounded-lg mb-4">
             <Check className="h-4 w-4 text-brand flex-shrink-0 mt-0.5" strokeWidth={3} />
             <p className="text-[12px] text-brand-800 leading-relaxed">
-              <span className="font-bold">Confirmation par email.</span>{' '}
-              Vous recevrez un email avec vos billets après la réservation.
+              <span className="font-bold">{tx("Confirmation par email.")}</span>{' '}
+              {tx("Vous recevrez un email avec vos billets après la réservation.")}
             </p>
           </div>
 
@@ -1056,12 +1058,12 @@ export default function CheckoutForm({
             {isProcessing ? (
               <>
                 <Loader className="h-5 w-5 animate-spin" />
-                <span>Réservation en cours…</span>
+                <span>{tx("Réservation en cours…")}</span>
               </>
             ) : (
               <>
                 <Gift className="h-4 w-4" />
-                <span>Confirmer la réservation</span>
+                <span>{tx("Confirmer la réservation")}</span>
               </>
             )}
           </button>
@@ -1101,24 +1103,24 @@ export default function CheckoutForm({
             <div className="flex items-center justify-between gap-3 text-[13px]">
               {identityMode === 'guest' ? (
                 <>
-                  <span className="text-ink-mute">Paiement sans compte</span>
+                  <span className="text-ink-mute">{tx("Paiement sans compte")}</span>
                   <button
                     type="button"
                     onClick={() => setIdentityMode('account')}
                     className="py-1 font-bold text-brand hover:text-brand-700"
                   >
-                    J’ai un compte
+                    {tx("J’ai un compte")}
                   </button>
                 </>
               ) : (
                 <>
-                  <span className="text-ink-mute">Connexion à votre compte</span>
+                  <span className="text-ink-mute">{tx("Connexion à votre compte")}</span>
                   <button
                     type="button"
                     onClick={() => setIdentityMode('guest')}
                     className="py-1 font-bold text-brand hover:text-brand-700"
                   >
-                    Payer sans compte
+                    {tx("Payer sans compte")}
                   </button>
                 </>
               )}
@@ -1127,7 +1129,7 @@ export default function CheckoutForm({
           {awaitingLogin && (
                 <div className="space-y-3.5">
                   <p className="text-[13px] text-ink-mute leading-relaxed">
-                    Connectez-vous ici. Le panier reste en place.
+                    {tx("Connectez-vous ici. Le panier reste en place.")}
                   </p>
                   <div className="grid grid-cols-2 gap-1.5 p-1 bg-cream rounded-xl border border-line">
                     <button
@@ -1138,7 +1140,7 @@ export default function CheckoutForm({
                       }`}
                     >
                       <Phone className="h-3.5 w-3.5" />
-                      Téléphone
+                      {tx("Téléphone")}
                     </button>
                     <button
                       type="button"
@@ -1148,7 +1150,7 @@ export default function CheckoutForm({
                       }`}
                     >
                       <Mail className="h-3.5 w-3.5" />
-                      Email
+                      {tx("Email")}
                     </button>
                   </div>
                   {loginMethod === 'phone' ? (
@@ -1171,7 +1173,7 @@ export default function CheckoutForm({
                         value={loginId}
                         onChange={(e) => setLoginId(e.target.value)}
                         className="w-full h-11 pl-10 pr-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand"
-                        placeholder="vous@email.com"
+                        placeholder={tx("vous@email.com")}
                         autoComplete="email"
                       />
                     </div>
@@ -1183,7 +1185,7 @@ export default function CheckoutForm({
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       className="w-full h-11 pl-10 pr-11 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand"
-                      placeholder="Mot de passe"
+                      placeholder={tx("Mot de passe")}
                       autoComplete="current-password"
                     />
                     <button
@@ -1202,16 +1204,16 @@ export default function CheckoutForm({
                     className="w-full h-11 rounded-lg bg-brand text-paper text-[14px] font-bold disabled:opacity-50 inline-flex items-center justify-center gap-2"
                   >
                     {loginBusy ? <Loader className="w-4 h-4 animate-spin" /> : null}
-                    Se connecter et payer
+                    {tx("Se connecter et payer")}
                   </button>
                   <p className="text-center text-[13px] text-ink-mute">
-                    Pas encore de compte ?{' '}
+                    {tx("Pas encore de compte ?")}{' '}
                     <button
                       type="button"
                       onClick={() => onCreateAccount?.()}
                       className="font-bold text-brand hover:text-brand-700"
                     >
-                      Créer un compte
+                      {tx("Créer un compte")}
                     </button>
                   </p>
                 </div>
@@ -1224,7 +1226,7 @@ export default function CheckoutForm({
           {loadingSavedMethods && (
             <div className="flex items-center justify-center py-4">
               <Loader className="h-5 w-5 animate-spin text-brand" />
-              <span className="ml-2 text-[13px] text-ink-mute">Chargement des méthodes sauvegardées…</span>
+              <span className="ml-2 text-[13px] text-ink-mute">{tx("Chargement des méthodes sauvegardées…")}</span>
             </div>
           )}
 
@@ -1232,14 +1234,14 @@ export default function CheckoutForm({
           {!loadingSavedMethods && savedMethods.length > 0 && !useNewMethod && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <p className="eyebrow !mb-0">Méthodes sauvegardées</p>
+                <p className="eyebrow !mb-0">{tx("Méthodes sauvegardées")}</p>
                 <button
                   type="button"
                   onClick={() => setUseNewMethod(true)}
                   className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand hover:text-brand-700 transition-colors"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Nouvelle méthode
+                  {tx("Nouvelle méthode")}
                 </button>
               </div>
 
@@ -1279,7 +1281,7 @@ export default function CheckoutForm({
                             <p className="text-[13px] font-bold text-ink truncate">
                               {method.method_type === 'mobile_money'
                                 ? method.provider
-                                : (method.provider === 'Unknown' || method.provider === 'Carte' ? 'Carte de Crédit' : method.provider)}
+                                : (method.provider === 'Unknown' || method.provider === 'Carte' ? tx('Carte de Crédit') : method.provider)}
                             </p>
                             <p
                               className="text-[12px] text-ink-mute tabular-nums"
@@ -1292,7 +1294,7 @@ export default function CheckoutForm({
                             )}
                             {method.is_default && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-[0.08em] bg-accent text-ink mt-1">
-                                Défaut
+                                {tx("Défaut")}
                               </span>
                             )}
                           </div>
@@ -1314,7 +1316,7 @@ export default function CheckoutForm({
             <>
               {savedMethods.length > 0 && (
                 <div className="flex items-center justify-between">
-                  <p className="eyebrow !mb-0">Nouvelle méthode</p>
+                  <p className="eyebrow !mb-0">{tx("Nouvelle méthode")}</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -1323,13 +1325,13 @@ export default function CheckoutForm({
                     }}
                     className="text-[12px] font-medium text-ink-mute hover:text-ink transition-colors"
                   >
-                    ← Méthodes sauvegardées
+                    {tx("← Méthodes sauvegardées")}
                   </button>
                 </div>
               )}
 
               {/* Unified Payment Method Selector — 3 tiles like the mobile app */}
-              <p className="text-[13px] font-semibold text-ink">Payer avec</p>
+              <p className="text-[13px] font-semibold text-ink">{tx("Payer avec")}</p>
               <div className="grid grid-cols-3 gap-2 md:gap-3">
 
                 {/* Orange Money */}
@@ -1343,10 +1345,10 @@ export default function CheckoutForm({
                   }`}
                 >
                   <div className="w-14 h-14 rounded-2xl overflow-hidden shadow-sm bg-[#1a1a2e] flex-shrink-0">
-                    <img src="/orange-money-seeklogo.png" alt="Orange Money" className="w-full h-full object-cover" />
+                    <img src="/orange-money-seeklogo.png" alt={tx("Orange Money")} className="w-full h-full object-cover" />
                   </div>
-                  <span className="text-[11px] font-bold leading-tight text-center text-ink">Orange Money</span>
-                  <span className="hidden md:block text-[11px] text-ink-3">Code USSD</span>
+                  <span className="text-[11px] font-bold leading-tight text-center text-ink">{tx("Orange Money")}</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">{tx("Code USSD")}</span>
                   {paymentMethod === 'mobile_money' && formData.provider === 'orange' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1372,12 +1374,12 @@ export default function CheckoutForm({
                       style={{ height: '26px' }}
                     />
                     <div className="text-center leading-none mt-0.5">
-                      <div className="text-white font-extrabold" style={{ fontSize: '9px' }}>Moov</div>
-                      <div className="text-white/75 font-semibold" style={{ fontSize: '6px', letterSpacing: '0.5px' }}>Africa</div>
+                      <div className="text-white font-extrabold" style={{ fontSize: '9px' }}>{tx("Moov")}</div>
+                      <div className="text-white/75 font-semibold" style={{ fontSize: '6px', letterSpacing: '0.5px' }}>{tx("Africa")}</div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-bold leading-tight text-center text-ink">Moov Money</span>
-                  <span className="hidden md:block text-[11px] text-ink-3">Sur le téléphone</span>
+                  <span className="text-[11px] font-bold leading-tight text-center text-ink">{tx("Moov Money")}</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">{tx("Sur le téléphone")}</span>
                   {paymentMethod === 'mobile_money' && formData.provider === 'moov' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1396,11 +1398,11 @@ export default function CheckoutForm({
                   }`}
                 >
                   <div className="w-14 h-14 rounded-2xl overflow-hidden shadow-sm bg-white border border-gray-100 flex flex-col items-center justify-center gap-1 p-2 flex-shrink-0">
-                    <img src="/visa.svg" alt="Visa" className="w-full object-contain" style={{ height: '22px' }} />
-                    <img src="/mastercard.svg" alt="Mastercard" className="object-contain" style={{ height: '22px', width: '40px' }} />
+                    <img src="/visa.svg" alt={tx("Visa")} className="w-full object-contain" style={{ height: '22px' }} />
+                    <img src="/mastercard.svg" alt={tx("Mastercard")} className="object-contain" style={{ height: '22px', width: '40px' }} />
                   </div>
-                  <span className="text-[11px] font-bold leading-tight text-center text-ink">Carte</span>
-                  <span className="hidden md:block text-[11px] text-ink-3">Visa, Mastercard</span>
+                  <span className="text-[11px] font-bold leading-tight text-center text-ink">{tx("Carte")}</span>
+                  <span className="hidden md:block text-[11px] text-ink-3">{tx("Visa, Mastercard")}</span>
                   {paymentMethod === 'card' && (
                     <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                       <Check className="h-3 w-3" strokeWidth={3} />
@@ -1420,7 +1422,7 @@ export default function CheckoutForm({
                         htmlFor="guest-checkout-name"
                         className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
                       >
-                        Nom complet <span className="font-medium text-ink-mute">(facultatif)</span>
+                        {tx("Nom complet")} <span className="font-medium text-ink-mute">{tx("(facultatif)")}</span>
                       </label>
                       <div className="relative">
                         <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
@@ -1445,7 +1447,7 @@ export default function CheckoutForm({
                               ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
                               : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
                           }`}
-                          placeholder="Nom et prénom"
+                          placeholder={tx("Nom et prénom")}
                           autoComplete="name"
                           autoCapitalize="words"
                           enterKeyHint="next"
@@ -1455,7 +1457,7 @@ export default function CheckoutForm({
                       </div>
                       {nameError && (
                         <p id="guest-checkout-name-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">
-                          Indiquez votre nom pour continuer.
+                          {tx("Indiquez votre nom pour continuer.")}
                         </p>
                       )}
                     </div>
@@ -1464,7 +1466,7 @@ export default function CheckoutForm({
                   {/* Phone number */}
                   <div>
                     <label htmlFor="checkout-mm-phone" className="block text-[12px] font-semibold text-ink mb-1.5">
-                      Numéro {formData.provider === 'moov' ? 'Moov Money' : 'Orange Money'}
+                      {tx("Numéro")} {formData.provider === 'moov' ? 'Moov Money' : 'Orange Money'}
                     </label>
                     <div className="flex">
                       <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
@@ -1505,7 +1507,7 @@ export default function CheckoutForm({
                       />
                     </div>
                     {phoneError && (
-                      <p id="checkout-mm-phone-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+                      <p id="checkout-mm-phone-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{tx(phoneError)}</p>
                     )}
                     {!phoneError && orangePrefixWarning(formData.phone, phoneCountryCode, formData.provider) && (
                       <p id="checkout-mm-phone-prefix-warning" role="status" data-testid="orange-prefix-warning" className="mt-1.5 text-[12px] font-semibold text-amber-800">
@@ -1514,8 +1516,8 @@ export default function CheckoutForm({
                     )}
                     <p className="text-[11px] text-ink-mute/85 mt-1.5 leading-relaxed">
                       {isGuestCheckout
-                        ? 'Ce numéro paie et sert à retrouver vos billets.'
-                        : 'Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.'}
+                        ? tx('Ce numéro paie et sert à retrouver vos billets.')
+                        : tx('Burkina (+226) par défaut. Choisissez un autre pays si votre Orange ou Moov n’est pas burkinabè.')}
                     </p>
                     {showWhatsAppTicketNotice && (
                       <div className="mt-3">
@@ -1525,14 +1527,14 @@ export default function CheckoutForm({
                     {formData.provider !== 'orange' && (
                       <>
                         <details className="mt-2 md:hidden text-[13px] text-ink-2" data-testid="mm-howto-mobile">
-                          <summary className="cursor-pointer font-semibold text-brand">Comment ça se passe ?</summary>
+                          <summary className="cursor-pointer font-semibold text-brand">{tx("Comment ça se passe ?")}</summary>
                           <div className="mt-2 rounded-xl border border-line bg-surf p-3 leading-relaxed">
-                            <p>Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.</p>
+                            <p>{tx("Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.")}</p>
                           </div>
                         </details>
                         <div className="mt-3 hidden md:block rounded-xl border border-line bg-surf p-3 text-[13px] leading-relaxed text-ink-2">
-                          <p className="font-semibold text-ink">Comment ça se passe</p>
-                          <p className="mt-1">Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.</p>
+                          <p className="font-semibold text-ink">{tx("Comment ça se passe")}</p>
+                          <p className="mt-1">{tx("Gardez le téléphone près de vous et validez avec le code secret si Moov affiche une demande. Sinon, une page sécurisée s’ouvre.")}</p>
                         </div>
                       </>
                     )}
@@ -1541,12 +1543,12 @@ export default function CheckoutForm({
                   {/* Orange Money: the 6-digit code is asked up front, before Payer */}
                   {formData.provider === 'orange' && (
                   <div id="pre-auth-field" data-testid="orange-otp-step" className="rounded-xl border border-brand/25 bg-brand-50 p-4">
-                    <p className="text-[13px] font-bold text-ink">Pour payer avec Orange Money</p>
+                    <p className="text-[13px] font-bold text-ink">{tx("Pour payer avec Orange Money")}</p>
                     <ol className="mt-3 space-y-3 text-[13px] leading-snug text-ink-2">
                       <li className="flex gap-3">
                         <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>1</span>
                         <div className="min-w-0 flex-1">
-                          <p>Sur votre téléphone Orange, composez :</p>
+                          <p>{tx("Sur votre téléphone Orange, composez :")}</p>
                           <div className="mt-1.5 flex items-stretch gap-1.5">
                             <code
                               data-testid="orange-ussd"
@@ -1560,20 +1562,20 @@ export default function CheckoutForm({
                               onClick={async () => {
                                 try {
                                   await navigator.clipboard.writeText(ussdCode);
-                                  toast.success('Code copié');
+                                  toast.success(tx('Code copié'));
                                 } catch {
                                   /* clipboard unavailable: the code stays visible */
                                 }
                               }}
                               className="grid w-11 place-items-center rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand"
-                              aria-label="Copier le code à composer"
+                              aria-label={tx("Copier le code à composer")}
                             >
                               <CopySimple size={18} />
                             </button>
                             <a
                               href={`tel:${encodeURIComponent(ussdCode)}`}
                               className="grid w-11 place-items-center rounded-lg border border-line bg-paper text-ink hover:border-brand/40 hover:text-brand"
-                              aria-label="Ouvrir le clavier du téléphone avec ce code"
+                              aria-label={tx("Ouvrir le clavier du téléphone avec ce code")}
                             >
                               <PhoneCall size={18} />
                             </a>
@@ -1582,19 +1584,19 @@ export default function CheckoutForm({
                       </li>
                       <li className="flex gap-3">
                         <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>2</span>
-                        <p>Validez avec votre code secret Orange Money. Vous recevez un <b className="text-ink">code à 6 chiffres</b> par SMS.</p>
+                        <p>{tx("Validez avec votre code secret Orange Money. Vous recevez un")} <b className="text-ink">{tx("code à 6 chiffres")}</b> {tx("par SMS.")}</p>
                       </li>
                       <li className="flex gap-3">
                         <span className="mt-0.5 grid h-5 w-5 flex-shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white" aria-hidden>3</span>
-                        <p>Saisissez ce code ci-dessous, puis appuyez sur Payer.</p>
+                        <p>{tx("Saisissez ce code ci-dessous, puis appuyez sur Payer.")}</p>
                       </li>
                     </ol>
                     <p className="mt-2 text-[11px] leading-relaxed text-ink-mute">
-                      Autre façon de faire : composez <span className="font-mono font-semibold">*144*4*6#</span>, puis entrez le montant et votre code secret.
+                      {tx("Autre façon de faire : composez")} <span className="font-mono font-semibold">*144*4*6#</span>{tx(", puis entrez le montant et votre code secret.")}
                     </p>
 
                     <label htmlFor="checkout-otp" className="mt-4 block text-[12px] font-semibold text-ink">
-                      Code à 6 chiffres reçu par SMS
+                      {tx("Code à 6 chiffres reçu par SMS")}
                     </label>
                     <input
                       id="checkout-otp"
@@ -1639,10 +1641,10 @@ export default function CheckoutForm({
                       style={{ fontFamily: 'ui-monospace, SFMono-Regular, monospace' }}
                     />
                     {otpError ? (
-                      <p id="checkout-otp-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{otpError}</p>
+                      <p id="checkout-otp-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{tx(otpError)}</p>
                     ) : (
                       <p id="checkout-otp-help" className="mt-1.5 text-[11px] text-ink-mute">
-                        Générez le code juste avant de payer, avec le montant exact de la commande.
+                        {tx("Générez le code juste avant de payer, avec le montant exact de la commande.")}
                       </p>
                     )}
                   </div>
@@ -1665,18 +1667,18 @@ export default function CheckoutForm({
                         className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-semibold text-red-800 underline"
                       >
                         <WhatsappLogo size={16} />
-                        Besoin d’aide ? Écrivez-nous sur WhatsApp
+                        {tx("Besoin d’aide ? Écrivez-nous sur WhatsApp")}
                       </a>
                     </div>
                   )}
 
                   {isProcessing && (
                     <div role="status" data-testid="mm-processing" className="rounded-xl border border-line bg-surf p-3.5 text-[13px] leading-relaxed text-ink-2">
-                      <p className="font-semibold text-ink">Paiement en cours, ne fermez pas cette page.</p>
+                      <p className="font-semibold text-ink">{tx("Paiement en cours, ne fermez pas cette page.")}</p>
                       <p className="mt-1">
                         {formData.provider === 'orange'
-                          ? 'Nous envoyons votre code à Orange Money. Cela peut prendre quelques secondes.'
-                          : 'Gardez votre téléphone près de vous : validez avec votre code secret si Moov affiche une demande.'}
+                          ? tx('Nous envoyons votre code à Orange Money. Cela peut prendre quelques secondes.')
+                          : tx('Gardez votre téléphone près de vous : validez avec votre code secret si Moov affiche une demande.')}
                       </p>
                       <a
                         href={SUPPORT_WHATSAPP}
@@ -1685,7 +1687,7 @@ export default function CheckoutForm({
                         className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-semibold text-brand"
                       >
                         <WhatsappLogo size={16} />
-                        Un souci ? WhatsApp Temba
+                        {tx("Un souci ? WhatsApp Temba")}
                       </a>
                     </div>
                   )}
@@ -1698,7 +1700,7 @@ export default function CheckoutForm({
                         htmlFor="guest-checkout-name"
                         className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
                       >
-                        Nom complet <span className="font-medium text-ink-mute">(facultatif)</span>
+                        {tx("Nom complet")} <span className="font-medium text-ink-mute">{tx("(facultatif)")}</span>
                       </label>
                       <div className="relative">
                         <User className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
@@ -1723,7 +1725,7 @@ export default function CheckoutForm({
                               ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
                               : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
                           }`}
-                          placeholder="Nom et prénom"
+                          placeholder={tx("Nom et prénom")}
                           autoComplete="name"
                           autoCapitalize="words"
                           enterKeyHint="next"
@@ -1733,7 +1735,7 @@ export default function CheckoutForm({
                       </div>
                       {nameError && (
                         <p id="guest-checkout-name-error" role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">
-                          Indiquez votre nom pour continuer.
+                          {tx("Indiquez votre nom pour continuer.")}
                         </p>
                       )}
                     </div>
@@ -1742,7 +1744,7 @@ export default function CheckoutForm({
                     <>
                       <div>
                         <label htmlFor="guest-checkout-email" className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Adresse email
+                          {tx("Adresse email")}
                         </label>
                         <div className="relative">
                           <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-mute" />
@@ -1763,7 +1765,7 @@ export default function CheckoutForm({
                                 ? 'border-2 border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
                                 : 'border border-line focus:border-brand focus:ring-2 focus:ring-brand/15'
                             }`}
-                            placeholder="vous@email.com"
+                            placeholder={tx("vous@email.com")}
                             autoComplete="email"
                             inputMode="email"
                             autoCapitalize="none"
@@ -1773,13 +1775,13 @@ export default function CheckoutForm({
                           />
                         </div>
                         {emailError && (
-                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{emailError}</p>
+                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{tx(emailError)}</p>
                         )}
                       </div>
                       <div>
                         <label htmlFor="guest-checkout-phone" className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Téléphone
-                          <span className="font-medium text-ink-mute"> · si pas d’e-mail</span>
+                          {tx("Téléphone")}
+                          <span className="font-medium text-ink-mute"> {tx("· si pas d’e-mail")}</span>
                         </label>
                         <div className="flex">
                           <CountryCodeSelector value={phoneCountryCode} onChange={setPhoneCountryCode} />
@@ -1798,11 +1800,11 @@ export default function CheckoutForm({
                           />
                         </div>
                         {phoneError && (
-                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{phoneError}</p>
+                          <p role="alert" className="mt-1.5 text-[12px] font-semibold text-red-600">{tx(phoneError)}</p>
                         )}
                       </div>
                       {showWhatsAppTicketNotice && (
-                        <WhatsAppOptIn helper="Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité." />
+                        <WhatsAppOptIn helper={tx("Un seul message avec le lien de vos billets, sur le téléphone ci-dessus. Pas de publicité.")} />
                       )}
                     </>
                   )}
@@ -1810,7 +1812,7 @@ export default function CheckoutForm({
                   {loadingFxQuote && (
                     <div className="flex items-center gap-2.5 p-3 bg-cream border border-line rounded-lg">
                       <Loader className="w-4 h-4 animate-spin text-brand flex-shrink-0" />
-                      <span className="text-[13px] text-ink-mute">Récupération du taux de change…</span>
+                      <span className="text-[13px] text-ink-mute">{tx("Récupération du taux de change…")}</span>
                     </div>
                   )}
 
@@ -1819,7 +1821,7 @@ export default function CheckoutForm({
                     <div className="flex items-start gap-2.5 p-3 bg-red-50 border border-red-200 rounded-lg">
                       <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
                       <span className="text-[13px] text-red-700 leading-relaxed">
-                        Taux de change indisponible pour le moment.
+                        {tx("Taux de change indisponible pour le moment.")}
                       </span>
                     </div>
                   )}
@@ -1855,13 +1857,13 @@ export default function CheckoutForm({
                       <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                         <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
                         <span className="text-[13px] text-amber-800 leading-relaxed">
-                          Formulaire carte basique activé. Le taux sera appliqué au moment du paiement.
+                          {tx("Formulaire carte basique activé. Le taux sera appliqué au moment du paiement.")}
                         </span>
                       </div>
                       
                       <div>
                         <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Numéro de carte
+                          {tx("Numéro de carte")}
                         </label>
                         <input
                           type="text"
@@ -1875,20 +1877,20 @@ export default function CheckoutForm({
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                            Date d'expiration
+                            {tx("Date d'expiration")}
                           </label>
                           <input
                             type="text"
                             value={formData.expiryDate}
                             onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
                             className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                            placeholder="MM/AA"
+                            placeholder={tx("MM/AA")}
                             required
                           />
                         </div>
                         <div>
                           <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                            CVV
+                            {tx("CVV")}
                           </label>
                           <input
                             type="text"
@@ -1904,77 +1906,77 @@ export default function CheckoutForm({
                       {/* Cardholder Information */}
                       <div>
                         <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Nom du titulaire de la carte
+                          {tx("Nom du titulaire de la carte")}
                         </label>
                         <input
                           type="text"
                           value={formData.cardholderName}
                           onChange={(e) => setFormData({ ...formData, cardholderName: e.target.value })}
                           className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                          placeholder="Nom complet tel qu'il apparaît sur la carte"
+                          placeholder={tx("Nom complet tel qu'il apparaît sur la carte")}
                           required
                         />
                       </div>
 
                       {/* Billing Address Section */}
                       <div className="border-t border-line pt-4">
-                        <p className="eyebrow !mb-1.5">Adresse de facturation (optionnel)</p>
+                        <p className="eyebrow !mb-1.5">{tx("Adresse de facturation (optionnel)")}</p>
                         <p className="text-[12px] text-ink-mute mb-4 leading-relaxed">
-                          Certaines banques requièrent l'adresse de facturation pour la vérification.
+                          {tx("Certaines banques requièrent l'adresse de facturation pour la vérification.")}
                         </p>
                         
                         <div className="space-y-4">
                           <div>
                             <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                              Adresse
+                              {tx("Adresse")}
                             </label>
                             <input
                               type="text"
                               value={formData.billingAddress}
                               onChange={(e) => setFormData({ ...formData, billingAddress: e.target.value })}
                               className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                              placeholder="123 Rue de la Paix"
+                              placeholder={tx("123 Rue de la Paix")}
                             />
                           </div>
                           
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                                Ville
+                                {tx("Ville")}
                               </label>
                               <input
                                 type="text"
                                 value={formData.billingCity}
                                 onChange={(e) => setFormData({ ...formData, billingCity: e.target.value })}
                                 className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                                placeholder="Ouagadougou"
+                                placeholder={tx("Ouagadougou")}
                               />
                             </div>
                             
                             <div>
                               <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                                Pays
+                                {tx("Pays")}
                               </label>
                               <select
                                 value={formData.billingCountry}
                                 onChange={(e) => setFormData({ ...formData, billingCountry: e.target.value })}
                                 className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
                               >
-                                <option value="">Sélectionner un pays</option>
-                                <option value="BF">Burkina Faso</option>
-                                <option value="CI">Côte d'Ivoire</option>
-                                <option value="GH">Ghana</option>
-                                <option value="ML">Mali</option>
-                                <option value="NE">Niger</option>
-                                <option value="SN">Sénégal</option>
-                                <option value="TG">Togo</option>
-                                <option value="NG">Nigeria</option>
-                                <option value="KE">Kenya</option>
-                                <option value="ZA">Afrique du Sud</option>
-                                <option value="FR">France</option>
-                                <option value="US">États-Unis</option>
-                                <option value="CA">Canada</option>
-                                <option value="GB">Royaume-Uni</option>
+                                <option value="">{tx("Sélectionner un pays")}</option>
+                                <option value="BF">{tx("Burkina Faso")}</option>
+                                <option value="CI">{tx("Côte d'Ivoire")}</option>
+                                <option value="GH">{tx("Ghana")}</option>
+                                <option value="ML">{tx("Mali")}</option>
+                                <option value="NE">{tx("Niger")}</option>
+                                <option value="SN">{tx("Sénégal")}</option>
+                                <option value="TG">{tx("Togo")}</option>
+                                <option value="NG">{tx("Nigeria")}</option>
+                                <option value="KE">{tx("Kenya")}</option>
+                                <option value="ZA">{tx("Afrique du Sud")}</option>
+                                <option value="FR">{tx("France")}</option>
+                                <option value="US">{tx("États-Unis")}</option>
+                                <option value="CA">{tx("Canada")}</option>
+                                <option value="GB">{tx("Royaume-Uni")}</option>
                               </select>
                             </div>
                           </div>
@@ -1993,7 +1995,7 @@ export default function CheckoutForm({
               {/* One-line reassurance */}
               <p className="flex items-center gap-1.5 text-[12px] text-ink-3">
                 <LockSimple size={14} weight="bold" className="shrink-0 text-ink-3" aria-hidden />
-                <span>Paiement sécurisé · aucun débit sans votre validation.</span>
+                <span>{tx("Paiement sécurisé · aucun débit sans votre validation.")}</span>
               </p>
 
               {/* Save Payment Method Option - Only show for mobile money */}
@@ -2007,7 +2009,7 @@ export default function CheckoutForm({
                     className="mt-0.5 h-4 w-4 accent-brand cursor-pointer"
                   />
                   <span className="text-[13px] text-ink/85 leading-relaxed group-hover:text-ink transition-colors">
-                    Sauvegarder cette méthode de paiement pour les prochains achats
+                    {tx("Sauvegarder cette méthode de paiement pour les prochains achats")}
                   </span>
                 </label>
               )}
@@ -2018,23 +2020,23 @@ export default function CheckoutForm({
           {paymentMethod === 'mobile_money' && (
             <div className={`border-t border-line pt-4 space-y-1.5 ${buyerFees > 0 || addonTotal > 0 ? '' : 'hidden md:block'}`}>
               <div className="flex justify-between text-[13px] text-ink-mute">
-                <span>Sous-total</span>
+                <span>{tx("Sous-total")}</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(subtotal, currency)}</span>
               </div>
               {buyerFees > 0 && (
               <div className="flex justify-between text-[13px] text-ink-mute">
-                <span>Frais de service</span>
+                <span>{tx("Frais de service")}</span>
                 <span className="tabular-nums text-ink">{formatCheckoutPrice(buyerFees, currency)}</span>
               </div>
               )}
               {addonTotal > 0 && (
                 <div className="flex justify-between text-[13px] text-ink-mute">
-                  <span>Options &amp; services</span>
+                  <span>{tx("Options & services")}</span>
                   <span className="tabular-nums text-brand font-semibold">+{formatCheckoutPrice(addonTotal, currency)}</span>
                 </div>
               )}
               <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-line">
-                <span className="text-[14px] font-bold text-ink">Total</span>
+                <span className="text-[14px] font-bold text-ink">{tx("Total")}</span>
                 <span
                   className="text-[20px] font-bold text-ink tabular-nums tracking-tight"
                   style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
@@ -2049,7 +2051,7 @@ export default function CheckoutForm({
           {paymentMethod === 'mobile_money' && (
             <>
             {missingHint && (
-              <p className="hidden text-center text-[12px] text-ink-3 md:block" data-testid="missing-hint-desktop">{missingHint}</p>
+              <p className="hidden text-center text-[12px] text-ink-3 md:block" data-testid="missing-hint-desktop">{tx(missingHint)}</p>
             )}
             <button
               type="button"
@@ -2090,11 +2092,11 @@ export default function CheckoutForm({
               {isProcessing ? (
                 <>
                   <Loader className="h-5 w-5 animate-spin" />
-                  <span>Traitement en cours…</span>
+                  <span>{tx("Traitement en cours…")}</span>
                 </>
               ) : (
                 <>
-                  <span>Payer</span>
+                  <span>{tx("Payer")}</span>
                   <span className="tabular-nums">{formatCheckoutPrice(grandTotal, currency)}</span>
                   <span aria-hidden>→</span>
                 </>
@@ -2103,9 +2105,9 @@ export default function CheckoutForm({
             <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-line bg-white px-4 py-3 md:hidden">
               <div className="min-w-0 flex-1">
                 {missingHint ? (
-                  <p className="text-[12px] font-medium text-ink-3" data-testid="missing-hint">{missingHint}</p>
+                  <p className="text-[12px] font-medium text-ink-3" data-testid="missing-hint">{tx(missingHint)}</p>
                 ) : (
-                  <p className="text-[12px] text-ink-3">Total</p>
+                  <p className="text-[12px] text-ink-3">{tx("Total")}</p>
                 )}
                 <p className="text-[16px] font-bold tabular-nums">{formatCheckoutPrice(grandTotal, currency)}</p>
               </div>
@@ -2115,7 +2117,7 @@ export default function CheckoutForm({
                 onClick={() => document.getElementById('checkout-pay')?.click()}
                 className="inline-flex h-12 items-center rounded-xl bg-brand px-4 text-[15px] font-semibold text-white disabled:opacity-50"
               >
-                {isProcessing ? 'Traitement…' : 'Payer →'}
+                {isProcessing ? tx('Traitement…') : tx('Payer →')}
               </button>
             </div>
             </>

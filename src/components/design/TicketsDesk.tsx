@@ -1,3 +1,5 @@
+import { tx as translateUi } from '../../i18n/messages';
+import { dateLocale } from '../../i18n/locale';
 import { useMemo, useState, type ReactNode } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -19,6 +21,7 @@ import { formatCalendarDate, formatEventTime } from '../../utils/formatters';
 import { mapsSearchUrl, shortPlace } from '../../utils/eventGeo';
 import { inferTicketTier, paymentMethodLabel, tierLabel, type TicketVisualState } from '../../utils/labels';
 import AppBand from './AppBand';
+import { useTx } from '../../context/TranslationContext';
 
 export interface DeskTicket {
   id: string;
@@ -65,8 +68,8 @@ interface TicketsDeskProps {
 
 function money(amount?: number | null) {
   if (amount == null || Number.isNaN(amount)) return null;
-  if (amount <= 0) return 'Prix bientôt disponible';
-  return `${Math.round(amount).toLocaleString('fr-FR')} FCFA`;
+  if (amount <= 0) return translateUi('Prix bientôt disponible');
+  return `${Math.round(amount).toLocaleString(dateLocale())} FCFA`;
 }
 
 function maskPhone(phone?: string | null) {
@@ -99,6 +102,7 @@ export default function TicketsDesk({
   asideExtra,
   hideAppBand = false,
 }: TicketsDeskProps) {
+  const tx = useTx();
   const [filter, setFilter] = useState<'all' | 'vip' | 'pass'>('all');
   const [zoom, setZoom] = useState<number | null>(null);
   const first = tickets[0];
@@ -128,7 +132,7 @@ export default function TicketsDesk({
     ? formatCalendarDate(first.eventDate, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
     : '';
   const timeLabel = first?.seance
-    ? `Séance ${first.seance.hours}${first.seance.extras ? ` · ${first.seance.extras}` : ''}`
+    ? tx(`Séance ${first.seance.hours}${first.seance.extras ? ` · ${first.seance.extras}` : ''}`)
     : formatEventTime(first?.eventTime);
   const totalLabel = hideTotal ? null : money(total ?? tickets.reduce((sum, ticket) => sum + (ticket.price || 0), 0));
   const actionCount = 2 + (onTransfer && first ? 1 : 0) + (hideShare ? 0 : 1);
@@ -160,22 +164,22 @@ export default function TicketsDesk({
             <CheckCircle size={20} weight="fill" />
             {statusLabel ?? (
               <>
-                Paiement confirmé
-                {paymentLabel ? ` · ${paymentMethodLabel(paymentLabel)}` : ''}
+                {tx("Paiement confirmé")}
+                {paymentLabel ? ` · ${tx(paymentMethodLabel(paymentLabel))}` : ''}
                 {paidAtLabel ? ` · ${paidAtLabel}` : ''}
               </>
             )}
           </p>
           <h1 className="mt-2 font-display text-[32px] font-bold tracking-tight text-ink md:text-[40px]">
-            Vos billets <span className="font-semibold text-ink-3">({tickets.length})</span>
+            {tx("Vos billets")} <span className="font-semibold text-ink-3">({tickets.length})</span>
           </h1>
           <p className="mt-1 max-w-2xl text-[15px] text-ink-2">
             {intro ?? (
               <>
                 {delivery.length
-                  ? `Envoyés aussi par ${delivery.join(' et par ')}. `
+                  ? `${tx('Envoyés aussi par')} ${delivery.join(tx(' et par '))}. `
                   : ''}
-                Gardez cette page, ou retrouvez-les dans Mes billets.
+                {tx("Gardez cette page, ou retrouvez-les dans Mes billets.")}
               </>
             )}
           </p>
@@ -196,24 +200,24 @@ export default function TicketsDesk({
                   <MapPin size={16} />
                   {place.label}
                   <a href={mapsSearchUrl(place.label)} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand">
-                    Itinéraire
+                    {tx("Itinéraire")}
                   </a>
                 </p>
               </div>
               <div className="flex gap-6 border-line md:border-l md:pl-6">
                 {first.orderCode ? (
                   <div>
-                    <p className="text-[12px] text-ink-3">Commande</p>
+                    <p className="text-[12px] text-ink-3">{tx("Commande")}</p>
                     <p className="font-mono text-[14px] font-semibold">{first.orderCode}</p>
                   </div>
                 ) : null}
                 <div>
-                  <p className="text-[12px] text-ink-3">Billets</p>
+                  <p className="text-[12px] text-ink-3">{tx("Billets")}</p>
                   <p className="text-[15px] font-semibold">{tickets.length}</p>
                 </div>
                 {totalLabel ? (
                   <div>
-                    <p className="text-[12px] text-ink-3">Total payé</p>
+                    <p className="text-[12px] text-ink-3">{tx("Total payé")}</p>
                     <p className="font-display text-[17px] font-bold tabular-nums">{totalLabel}</p>
                   </div>
                 ) : null}
@@ -223,11 +227,11 @@ export default function TicketsDesk({
 
           <div className={`mt-4 grid ${actionCols} gap-2 xl:hidden`}>
             <ActionIcon icon={<FilePdf size={22} />} label={downloadLabel || 'PDF'} primary onClick={onDownload || (() => window.print())} />
-            <ActionIcon icon={<CalendarPlus size={22} />} label="Calendrier" onClick={onCalendar} />
+            <ActionIcon icon={<CalendarPlus size={22} />} label={tx("Calendrier")} onClick={onCalendar} />
             {onTransfer && first ? (
-              <ActionIcon icon={<PaperPlaneTilt size={22} />} label="Transférer" onClick={() => onTransfer(first)} />
+              <ActionIcon icon={<PaperPlaneTilt size={22} />} label={tx("Transférer")} onClick={() => onTransfer(first)} />
             ) : null}
-            {!hideShare ? <ActionIcon icon={<ShareNetwork size={22} />} label="Partager" onClick={share} /> : null}
+            {!hideShare ? <ActionIcon icon={<ShareNetwork size={22} />} label={tx("Partager")} onClick={share} /> : null}
           </div>
         </div>
       </section>
@@ -236,11 +240,11 @@ export default function TicketsDesk({
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex gap-5 text-[15px]">
-              <Tab on={filter === 'all'} onClick={() => setFilter('all')}>Tous · {tickets.length}</Tab>
-              {counts.vip > 0 ? <Tab on={filter === 'vip'} onClick={() => setFilter('vip')}>VIP · {counts.vip}</Tab> : null}
-              {counts.pass > 0 ? <Tab on={filter === 'pass'} onClick={() => setFilter('pass')}>Pass · {counts.pass}</Tab> : null}
+              <Tab on={filter === 'all'} onClick={() => setFilter('all')}>{tx("Tous ·")} {tickets.length}</Tab>
+              {counts.vip > 0 ? <Tab on={filter === 'vip'} onClick={() => setFilter('vip')}>{tx("VIP ·")} {counts.vip}</Tab> : null}
+              {counts.pass > 0 ? <Tab on={filter === 'pass'} onClick={() => setFilter('pass')}>{tx("Pass ·")} {counts.pass}</Tab> : null}
             </div>
-            <p className="text-[13px] text-ink-3">{listHint ?? 'Un QR par personne · transférez ceux de vos invités'}</p>
+            <p className="text-[13px] text-ink-3">{tx(listHint ?? 'Un QR par personne · transférez ceux de vos invités')}</p>
           </div>
 
           <div className="flex flex-col items-center gap-5 md:items-stretch">
@@ -249,7 +253,7 @@ export default function TicketsDesk({
               return (
                 <div key={ticket.id} className="w-full max-w-[880px]">
                   <p className="mb-2 font-display text-[18px] font-bold md:hidden">
-                    Billet {index + 1} sur {tickets.length}
+                    {tx("Billet")} {index + 1} {tx("sur")} {tickets.length}
                   </p>
                   <TicketPass
                     eventTitle={ticket.eventTitle}
@@ -274,7 +278,7 @@ export default function TicketsDesk({
                     onClick={() => setZoom(index)}
                     className="mt-3 flex h-11 w-full items-center justify-center rounded-lg border border-line bg-white text-[14px] font-semibold md:hidden"
                   >
-                    Agrandir le QR
+                    {tx("Agrandir le QR")}
                   </button>
                 </div>
               );
@@ -285,41 +289,41 @@ export default function TicketsDesk({
 
         <aside className="no-print sticky top-6 hidden flex-col gap-4 xl:flex">
           <div className="rounded-2xl border border-line bg-white p-[18px]">
-            <p className="font-display text-[16px] font-bold">Actions</p>
+            <p className="font-display text-[16px] font-bold">{tx("Actions")}</p>
             <div className="mt-3 flex flex-col gap-2">
               <button type="button" onClick={onDownload || (() => window.print())} className="btn btn-primary h-11 justify-start px-3">
-                <FilePdf size={18} /> Télécharger le PDF
+                <FilePdf size={18} /> {tx("Télécharger le PDF")}
               </button>
               <button type="button" onClick={onCalendar} className="btn btn-secondary h-11 justify-start px-3">
-                <CalendarPlus size={18} /> Ajouter au calendrier
+                <CalendarPlus size={18} /> {tx("Ajouter au calendrier")}
               </button>
               {onTransfer && first ? (
                 <button type="button" onClick={() => onTransfer(first)} className="btn btn-secondary h-11 justify-start px-3">
-                  <PaperPlaneTilt size={18} /> Transférer
+                  <PaperPlaneTilt size={18} /> {tx("Transférer")}
                 </button>
               ) : null}
               {!hideShare ? (
                 <button type="button" onClick={share} className="btn btn-secondary h-11 justify-start px-3">
-                  <ShareNetwork size={18} /> Partager l’événement
+                  <ShareNetwork size={18} /> {tx("Partager l’événement")}
                 </button>
               ) : null}
             </div>
           </div>
           {asideExtra}
           <div className="rounded-2xl border border-line bg-white p-[18px]">
-            <p className="font-display text-[16px] font-bold">Le jour J</p>
+            <p className="font-display text-[16px] font-bold">{tx("Le jour J")}</p>
             <ul className="mt-3 space-y-2.5 text-[14px] leading-snug text-ink-2">
-              <li className="flex gap-2.5"><Sun size={18} className="mt-0.5 shrink-0 text-brand" /> Luminosité au maximum au moment du scan</li>
-              <li className="flex gap-2.5"><FilePdf size={18} className="mt-0.5 shrink-0 text-brand" /> Téléphone chargé, ou PDF imprimé</li>
-              <li className="flex gap-2.5"><IdentificationCard size={18} className="mt-0.5 shrink-0 text-brand" /> Pièce d’identité au nom du détenteur</li>
+              <li className="flex gap-2.5"><Sun size={18} className="mt-0.5 shrink-0 text-brand" /> {tx("Luminosité au maximum au moment du scan")}</li>
+              <li className="flex gap-2.5"><FilePdf size={18} className="mt-0.5 shrink-0 text-brand" /> {tx("Téléphone chargé, ou PDF imprimé")}</li>
+              <li className="flex gap-2.5"><IdentificationCard size={18} className="mt-0.5 shrink-0 text-brand" /> {tx("Pièce d’identité au nom du détenteur")}</li>
             </ul>
           </div>
           <div className="rounded-2xl border border-line bg-white p-[18px]">
-            <p className="font-display text-[16px] font-bold">Besoin d’aide ?</p>
+            <p className="font-display text-[16px] font-bold">{tx("Besoin d’aide ?")}</p>
             <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
-              WhatsApp ou téléphone<br />
+              {tx("WhatsApp ou téléphone")}<br />
               <b className="text-ink">+226 74 75 08 15</b><br />
-              support@tembas.com
+              {tx("support@tembas.com")}
             </p>
             <a
               href="https://wa.me/22674750815"
@@ -327,7 +331,7 @@ export default function TicketsDesk({
               rel="noopener noreferrer"
               className="btn btn-secondary mt-3 h-10 w-full text-[14px]"
             >
-              <WhatsappLogo size={18} /> Écrire sur WhatsApp
+              <WhatsappLogo size={18} /> {tx("Écrire sur WhatsApp")}
             </a>
           </div>
         </aside>
@@ -340,9 +344,9 @@ export default function TicketsDesk({
       ) : null}
 
       <div className="mx-4 mb-8 mt-4 rounded-2xl border border-line bg-white p-4 md:hidden">
-        <p className="font-semibold">Besoin d’aide ?</p>
-        <p className="text-[13px] text-ink-2">WhatsApp +226 74 75 08 15 · support@tembas.com</p>
-        <a href="https://wa.me/22674750815" className="mt-2 inline-flex font-semibold text-brand">Écrire sur WhatsApp</a>
+        <p className="font-semibold">{tx("Besoin d’aide ?")}</p>
+        <p className="text-[13px] text-ink-2">{tx("WhatsApp +226 74 75 08 15 · support@tembas.com")}</p>
+        <a href="https://wa.me/22674750815" className="mt-2 inline-flex font-semibold text-brand">{tx("Écrire sur WhatsApp")}</a>
       </div>
 
       {zoomTicket && zoom != null && (
@@ -413,11 +417,12 @@ function QrModal({
   onNext: () => void;
   hideMutedQr?: boolean;
 }) {
+  const tx = useTx();
   const tier = inferTicketTier(ticket.categoryName, ticket.price);
   const dateLabel = ticket.eventDate
     ? formatCalendarDate(ticket.eventDate, { weekday: 'short', day: 'numeric', month: 'short' })
     : '';
-  const timeLabel = ticket.seance ? `Séance ${ticket.seance.hours}` : formatEventTime(ticket.eventTime);
+  const timeLabel = ticket.seance ? tx(`Séance ${ticket.seance.hours}`) : formatEventTime(ticket.eventTime);
   const [touchX, setTouchX] = useState<number | null>(null);
 
   return (
@@ -434,24 +439,24 @@ function QrModal({
     >
       <div className="absolute right-4 top-4 flex items-center gap-2 md:right-10 md:top-7">
         <span className="hidden items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-[13px] md:inline-flex">
-          <Sun size={16} /> Luminosité max
+          <Sun size={16} /> {tx("Luminosité max")}
         </span>
-        <button type="button" onClick={onClose} aria-label="Fermer" className="grid h-11 w-11 place-items-center rounded-full bg-white/10">
+        <button type="button" onClick={onClose} aria-label={tx("Fermer")} className="grid h-11 w-11 place-items-center rounded-full bg-white/10">
           <X size={18} />
         </button>
       </div>
       <div className="flex w-full max-w-[640px] items-center gap-4 md:gap-8">
         {total > 1 ? (
-          <button type="button" onClick={onPrev} aria-label="Billet précédent" className="hidden h-[52px] w-[52px] shrink-0 place-items-center rounded-full bg-white/10 md:grid">
+          <button type="button" onClick={onPrev} aria-label={tx("Billet précédent")} className="hidden h-[52px] w-[52px] shrink-0 place-items-center rounded-full bg-white/10 md:grid">
             <CaretLeft size={22} />
           </button>
         ) : <span className="hidden w-[52px] md:block" />}
         <div className="w-full rounded-[20px] bg-white px-5 py-6 text-center text-ink md:px-8">
           <div className="flex items-center justify-between">
             <span className={`rounded-md px-2 py-1 text-[12px] font-extrabold uppercase ${tier === 'vip' || tier === 'guest' ? 'bg-[#F6B84A] text-ink' : 'bg-surf text-ink'}`}>
-              {tierLabel(tier, ticket.categoryName)}
+              {tx(tierLabel(tier, ticket.categoryName))}
             </span>
-            <span className="font-mono text-[13px] font-semibold text-ink-3">Billet {index + 1}/{total}</span>
+            <span className="font-mono text-[13px] font-semibold text-ink-3">{tx("Billet")} {index + 1}/{total}</span>
           </div>
           <p className="mt-3 font-display text-[18px] font-bold leading-tight">{ticket.eventTitle}</p>
           <p className="mt-1 text-[14px] text-ink-3">{[dateLabel, timeLabel, place].filter(Boolean).join(' · ')}</p>
@@ -459,7 +464,7 @@ function QrModal({
             {ticket.qrValue && !(hideMutedQr && ticket.state && ticket.state !== 'valid') ? (
               <QRCodeSVG value={ticket.qrValue} size={300} level="M" includeMargin={false} />
             ) : (
-              <div className="grid h-[300px] w-[300px] place-items-center text-ink-3">QR indisponible</div>
+              <div className="grid h-[300px] w-[300px] place-items-center text-ink-3">{tx("QR indisponible")}</div>
             )}
           </div>
           {ticket.holder ? <p className="mt-3 text-[15px] font-semibold">{ticket.holder}</p> : null}
@@ -468,14 +473,14 @@ function QrModal({
           </p>
         </div>
         {total > 1 ? (
-          <button type="button" onClick={onNext} aria-label="Billet suivant" className="hidden h-[52px] w-[52px] shrink-0 place-items-center rounded-full bg-white/10 md:grid">
+          <button type="button" onClick={onNext} aria-label={tx("Billet suivant")} className="hidden h-[52px] w-[52px] shrink-0 place-items-center rounded-full bg-white/10 md:grid">
             <CaretRight size={22} />
           </button>
         ) : <span className="hidden w-[52px] md:block" />}
       </div>
       <p className="mt-5 max-w-md text-center text-[14px] text-white/75">
-        Présentez cet écran à l’entrée. Luminosité au maximum. Le QR reste lisible hors ligne.
-        {total > 1 ? ' Balayez pour le billet suivant.' : ''}
+        {tx("Présentez cet écran à l’entrée. Luminosité au maximum. Le QR reste lisible hors ligne.")}
+        {total > 1 ? tx(' Balayez pour le billet suivant.') : ''}
       </p>
     </div>
   );

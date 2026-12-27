@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useTx } from '../../context/TranslationContext';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -60,6 +61,7 @@ export default function AccountShell({
   onLogout?: () => void;
   children: ReactNode;
 }) {
+  const tx = useTx();
   const navigate = useNavigate();
   const initial = (name || 'T').trim().charAt(0).toUpperCase();
 
@@ -78,14 +80,14 @@ export default function AccountShell({
           </div>
           {NAV.map((group) => (
             <div key={group.title ?? 'root'}>
-              {group.title ? <p className="px-3 pb-1 pt-4 text-[12.5px] text-ink-4">{group.title}</p> : null}
+              {group.title ? <p className="px-3 pb-1 pt-4 text-[12.5px] text-ink-4">{tx(group.title)}</p> : null}
               {group.items.map((item) => {
                 const on = item.id === active;
                 const n = item.count ? counts?.[item.count] : undefined;
                 return (
                   <Link key={item.id} to={item.to} className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[14.5px] ${on ? 'bg-brand-50 font-semibold text-brand' : 'text-ink-2 hover:bg-surf'}`}>
                     <item.icon size={19} weight={on ? 'fill' : 'regular'} />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{tx(item.label)}</span>
                     {n != null ? <span className={`ml-auto rounded-full px-2 text-[12px] font-semibold ${on ? 'bg-white text-brand' : 'bg-surf text-ink-3'}`}>{n}</span> : null}
                   </Link>
                 );
@@ -94,10 +96,10 @@ export default function AccountShell({
           ))}
           <div className="my-3 h-px bg-line" />
           <Link to="/account-deletion" className={`flex h-10 items-center gap-3 rounded-lg px-3 text-[14.5px] ${active === 'supprimer' ? 'bg-[#FCEBEA] font-semibold text-[#C42B25]' : 'text-ink-3 hover:bg-surf'}`}>
-            <Trash size={19} /> Supprimer mon compte
+            <Trash size={19} /> {tx('Supprimer mon compte')}
           </Link>
           <button type="button" onClick={onLogout || (() => navigate('/login'))} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-[14.5px] text-ink-2 hover:bg-surf">
-            <SignOut size={19} /> Déconnexion
+            <SignOut size={19} /> {tx('Déconnexion')}
           </button>
         </aside>
 
@@ -105,14 +107,14 @@ export default function AccountShell({
           <div className="mb-5 flex gap-2 overflow-x-auto lg:hidden">
             {links.map((item) => (
               <Link key={item.id} to={item.to} className={`h-9 shrink-0 rounded-full px-3 text-[13px] font-semibold leading-9 ${item.id === active ? 'bg-ink text-white' : 'bg-surf text-ink-2'}`}>
-                {item.label}
+                {tx(item.label)}
               </Link>
             ))}
           </div>
           {children}
         </div>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid h-[72px] grid-cols-4 border-t border-line bg-white pb-2 lg:hidden" aria-label="Navigation">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid h-[72px] grid-cols-4 border-t border-line bg-white pb-2 lg:hidden" aria-label={tx("Navigation")}>
         {[
           { to: '/', label: 'Accueil', icon: House, on: false },
           { to: '/events', label: 'Explorer', icon: MagnifyingGlass, on: false },
@@ -121,7 +123,7 @@ export default function AccountShell({
         ].map((item) => (
           <Link key={item.label} to={item.to} className={`flex flex-col items-center justify-center gap-0.5 text-[11.5px] ${item.on ? 'font-semibold text-brand' : 'text-ink-3'}`}>
             <item.icon size={22} weight={item.on ? 'fill' : 'regular'} />
-            {item.label}
+            {tx(item.label)}
           </Link>
         ))}
       </nav>

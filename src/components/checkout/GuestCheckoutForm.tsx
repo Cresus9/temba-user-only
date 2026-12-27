@@ -11,6 +11,7 @@ import { buyerPayableTotal } from '../../utils/checkoutTotals';
 import { fetchEffectivePrices } from '../../services/effectivePriceService';
 import { extractOtp, isOtpDigitKey, otpFromUserInput, otpValidationMessage } from '../../utils/orangeMoneyOtp';
 import { burkinaPhoneValidationMessage, orangePrefixWarning } from '../../utils/burkinaMobileMoney';
+import { useTx } from '../../context/TranslationContext';
 
 /**
  * Normalize a phone input to E.164-ish for Burkina Faso (+226).
@@ -49,6 +50,7 @@ export default function GuestCheckoutForm({
   lineAllocations: lineAllocationsProp = null,
   onSuccess
 }: GuestCheckoutFormProps) {
+  const tx = useTx();
   const { event_date_id: eventDateId, line_allocations: lineAllocations } = orderDateFields(eventDateIdProp, lineAllocationsProp);
   // Function to clear cart for specific event
   const clearCartForEvent = (eventId: string) => {
@@ -125,7 +127,7 @@ export default function GuestCheckoutForm({
     e.preventDefault();
     if (!formData.name.trim()) {
       setNameError(true);
-      toast.error('Veuillez entrer votre nom');
+      toast.error(tx('Veuillez entrer votre nom'));
       const el = nameInputRef.current;
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -187,9 +189,9 @@ export default function GuestCheckoutForm({
         } else if (result.orderId) {
           clearCartForEvent(eventId);
           onSuccess(result.orderId);
-          toast.success('Commande créée avec succès !');
+          toast.success(tx('Commande créée avec succès !'));
         } else {
-          throw new Error('Aucun ID de commande retourné');
+          throw new Error(tx('Aucun ID de commande retourné'));
         }
         return;
       }
@@ -336,7 +338,7 @@ export default function GuestCheckoutForm({
       // Fallback: redirect to success page if no payment URL
       const paymentId = pawapayResponse.payment_id;
       if (!paymentId) {
-        throw new Error('payment_id manquant dans la réponse pawaPay');
+        throw new Error(tx('payment_id manquant dans la réponse pawaPay'));
       }
       const statusUrl = `${window.location.origin}/payment/${encodeURIComponent(
         paymentId
@@ -345,7 +347,7 @@ export default function GuestCheckoutForm({
       return;
     } catch (error: any) {
       console.error('Erreur de paiement invité:', error);
-      toast.error(error.message || 'Échec du traitement de la commande');
+      toast.error(tx(error.message || '') || tx('Échec du traitement de la commande'));
     } finally {
       setSubmitting(false);
     }
@@ -355,26 +357,26 @@ export default function GuestCheckoutForm({
     <div className="max-w-2xl mx-auto">
       <div className="bg-paper rounded-xl2 border border-line shadow-card p-5 md:p-6">
         <div className="mb-5">
-          <p className="eyebrow !mb-1.5">Achat invité</p>
+          <p className="eyebrow !mb-1.5">{tx("Achat invité")}</p>
           <h2
             className="!text-[20px] md:!text-[22px] !leading-[1.15] text-ink font-bold tracking-tight !mb-0"
             style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
           >
-            Vos informations & paiement
+            {tx("Vos informations & paiement")}
           </h2>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {/* Contact Information */}
           <div className="space-y-3.5">
-            <p className="eyebrow !mb-0">Informations de contact</p>
+            <p className="eyebrow !mb-0">{tx("Informations de contact")}</p>
 
             <div>
               <label
                 htmlFor="guest-form-name"
                 className={`block text-[12px] font-semibold mb-1.5 ${nameError ? 'text-red-700' : 'text-ink'}`}
               >
-                Nom complet
+                {tx("Nom complet")}
               </label>
               <div className="relative">
                 <User className={`absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 ${nameError ? 'text-red-500' : 'text-ink-mute'}`} />
@@ -399,7 +401,7 @@ export default function GuestCheckoutForm({
               </div>
               {nameError && (
                 <p id="guest-form-name-error" className="mt-1.5 text-[12px] font-semibold text-red-600">
-                  Indiquez votre nom pour continuer.
+                  {tx("Indiquez votre nom pour continuer.")}
                 </p>
               )}
             </div>
@@ -407,7 +409,7 @@ export default function GuestCheckoutForm({
             {paymentMethod === 'card' && (
             <div>
               <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                Adresse email
+                {tx("Adresse email")}
               </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-ink-mute" />
@@ -424,10 +426,10 @@ export default function GuestCheckoutForm({
 
             <div>
               <label className="flex items-center justify-between text-[12px] font-semibold text-ink mb-1.5">
-                <span>Numéro de téléphone</span>
+                <span>{tx("Numéro de téléphone")}</span>
                 {paymentMethod === 'mobile_money' && (
                   <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-brand">
-                    Utilisé pour le paiement
+                    {tx("Utilisé pour le paiement")}
                   </span>
                 )}
               </label>
@@ -447,7 +449,7 @@ export default function GuestCheckoutForm({
                     setFormData({ ...formData, phone: e.target.value.replace(/[^\d\s]/g, '') });
                   }}
                   className="flex-1 min-w-0 h-11 px-3.5 border border-line rounded-r-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
-                  placeholder="XX XX XX XX"
+                  placeholder={tx("XX XX XX XX")}
                   inputMode="tel"
                   autoComplete="off"
                   autoCorrect="off"
@@ -469,15 +471,15 @@ export default function GuestCheckoutForm({
             {/* Pre-authorization code - Only show if backend requires it (PRE_AUTH_REQUIRED) */}
             <div className="hidden" id="pre-auth-field-guest">
               <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                Code d'autorisation (OTP) <span className="text-red-500">*</span>
+                {tx("Code d'autorisation (OTP)")} <span className="text-red-500">*</span>
               </label>
               <div className="mb-3 p-4 bg-brand-50 border border-brand/25 rounded-xl space-y-3">
                 <p className="text-[13px] font-bold text-brand-800">
-                  Code d'autorisation requis pour valider le paiement
+                  {tx("Code d'autorisation requis pour valider le paiement")}
                 </p>
                 <div className="bg-paper p-3 rounded-lg border border-brand/20">
                   <p className="text-[11px] text-brand-800 mb-2 font-medium uppercase tracking-[0.06em]">
-                    Composez ce code sur votre téléphone
+                    {tx("Composez ce code sur votre téléphone")}
                   </p>
                   <code
                     className="block text-center text-[17px] font-bold text-ink bg-cream px-3 py-2 rounded border border-line tracking-[0.08em]"
@@ -486,7 +488,7 @@ export default function GuestCheckoutForm({
                     *144*4*6*{otpExampleAmount}#
                   </code>
                   <p className="text-[11px] text-ink-mute mt-2">
-                    Entrez le code OTP reçu par SMS ci-dessous.
+                    {tx("Entrez le code OTP reçu par SMS ci-dessous.")}
                   </p>
                 </div>
               </div>
@@ -505,7 +507,7 @@ export default function GuestCheckoutForm({
                     setFormData({ ...formData, preAuthorisationCode: extractOtp(text) });
                   }}
                   className="flex-1 h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow tabular-nums"
-                  placeholder="Entrez le code OTP"
+                  placeholder={tx("Entrez le code OTP")}
                   inputMode="numeric"
                   pattern="[0-9]*"
                   autoComplete="one-time-code"
@@ -524,9 +526,9 @@ export default function GuestCheckoutForm({
                     setFormData({ ...formData, preAuthorisationCode: '' });
                   }}
                   className="px-3.5 text-[13px] font-medium text-ink-mute hover:text-ink border border-line rounded-lg hover:border-brand/40 hover:bg-cream transition-colors"
-                  title="Réessayer sans OTP"
+                  title={tx("Réessayer sans OTP")}
                 >
-                  Annuler
+                  {tx("Annuler")}
                 </button>
               </div>
               {otpError && (
@@ -537,7 +539,7 @@ export default function GuestCheckoutForm({
 
           {/* Payment Method Selection */}
           <div className="space-y-3">
-            <p className="eyebrow !mb-0">Méthode de paiement</p>
+            <p className="eyebrow !mb-0">{tx("Méthode de paiement")}</p>
 
             {/* Unified 3-tile selector */}
             <div className="grid grid-cols-3 gap-3">
@@ -553,11 +555,11 @@ export default function GuestCheckoutForm({
                 }`}
               >
                 <div className="w-14 h-14 rounded-2xl overflow-hidden shadow-sm bg-[#1a1a2e] flex-shrink-0">
-                  <img src="/orange-money-seeklogo.png" alt="Orange Money" className="w-full h-full object-cover" />
+                  <img src="/orange-money-seeklogo.png" alt={tx("Orange Money")} className="w-full h-full object-cover" />
                 </div>
                 <span className={`text-[11px] font-bold leading-tight text-center ${
                   paymentMethod === 'mobile_money' && formData.provider === 'orange' ? 'text-[#FF6600]' : 'text-ink'
-                }`}>Orange Money</span>
+                }`}>{tx("Orange Money")}</span>
                 {paymentMethod === 'mobile_money' && formData.provider === 'orange' && (
                   <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-[#FF6600] text-white">
                     <Check className="h-3 w-3" strokeWidth={3} />
@@ -578,13 +580,13 @@ export default function GuestCheckoutForm({
                 <div className="w-14 h-14 rounded-2xl shadow-sm flex-shrink-0 relative overflow-hidden flex flex-col items-center justify-center pb-1" style={{ backgroundColor: '#1060B0' }}>
                   <img src="/moov-money-transparent.png" alt="" className="w-10 object-contain flex-shrink-0" style={{ height: '26px' }} />
                   <div className="text-center leading-none mt-0.5">
-                    <div className="text-white font-extrabold" style={{ fontSize: '9px' }}>Moov</div>
-                    <div className="text-white/75 font-semibold" style={{ fontSize: '6px', letterSpacing: '0.5px' }}>Africa</div>
+                    <div className="text-white font-extrabold" style={{ fontSize: '9px' }}>{tx("Moov")}</div>
+                    <div className="text-white/75 font-semibold" style={{ fontSize: '6px', letterSpacing: '0.5px' }}>{tx("Africa")}</div>
                   </div>
                 </div>
                 <span className={`text-[11px] font-bold leading-tight text-center ${
                   paymentMethod === 'mobile_money' && formData.provider === 'moov' ? 'text-[#0057A8]' : 'text-ink'
-                }`}>Moov Money</span>
+                }`}>{tx("Moov Money")}</span>
                 {paymentMethod === 'mobile_money' && formData.provider === 'moov' && (
                   <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-[#0057A8] text-white">
                     <Check className="h-3 w-3" strokeWidth={3} />
@@ -603,12 +605,12 @@ export default function GuestCheckoutForm({
                 }`}
               >
                 <div className="w-14 h-14 rounded-2xl overflow-hidden shadow-sm bg-white border border-gray-100 flex flex-col items-center justify-center gap-1 p-2 flex-shrink-0">
-                  <img src="/visa.svg" alt="Visa" className="w-full object-contain" style={{ height: '22px' }} />
-                  <img src="/mastercard.svg" alt="Mastercard" className="object-contain" style={{ height: '22px', width: '40px' }} />
+                  <img src="/visa.svg" alt={tx("Visa")} className="w-full object-contain" style={{ height: '22px' }} />
+                  <img src="/mastercard.svg" alt={tx("Mastercard")} className="object-contain" style={{ height: '22px', width: '40px' }} />
                 </div>
                 <span className={`text-[11px] font-bold leading-tight text-center ${
                   paymentMethod === 'card' ? 'text-brand' : 'text-ink'
-                }`}>Carte</span>
+                }`}>{tx("Carte")}</span>
                 {paymentMethod === 'card' && (
                   <span className="absolute top-2 right-2 grid place-items-center w-5 h-5 rounded-full bg-brand text-white">
                     <Check className="h-3 w-3" strokeWidth={3} />
@@ -622,14 +624,14 @@ export default function GuestCheckoutForm({
             {paymentMethod === 'mobile_money' ? (
               <p className="text-[11px] text-ink-mute/85 leading-relaxed">
                 {formData.provider === 'moov'
-                  ? 'Le paiement Moov Money utilisera le numéro renseigné plus haut. Aucun code requis.'
-                  : 'Le paiement Orange Money utilisera le numéro renseigné plus haut.'}
+                  ? tx('Le paiement Moov Money utilisera le numéro renseigné plus haut. Aucun code requis.')
+                  : tx('Le paiement Orange Money utilisera le numéro renseigné plus haut.')}
               </p>
             ) : (
               <div className="space-y-4">
                 <div>
                   <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                    Numéro de carte
+                    {tx("Numéro de carte")}
                   </label>
                   <input
                     type="text"
@@ -643,20 +645,20 @@ export default function GuestCheckoutForm({
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                      Date d'expiration
+                      {tx("Date d'expiration")}
                     </label>
                     <input
                       type="text"
                       value={formData.expiryDate}
                       onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
                       className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                      placeholder="MM/AA"
+                      placeholder={tx("MM/AA")}
                       required={paymentMethod === 'card'}
                     />
                   </div>
                   <div>
                     <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                      CVV
+                      {tx("CVV")}
                     </label>
                     <input
                       type="text"
@@ -672,79 +674,79 @@ export default function GuestCheckoutForm({
                 {/* Cardholder Information */}
                 <div>
                   <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                    Nom du titulaire de la carte
+                    {tx("Nom du titulaire de la carte")}
                   </label>
                   <input
                     type="text"
                     value={formData.cardholderName}
                     onChange={(e) => setFormData({ ...formData, cardholderName: e.target.value })}
                     className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                    placeholder="Laisser vide pour utiliser le nom ci-dessus"
+                    placeholder={tx("Laisser vide pour utiliser le nom ci-dessus")}
                   />
                   <p className="text-[11px] text-ink-mute mt-1.5 leading-relaxed">
-                    Si différent du nom du compte, entrez le nom tel qu'il apparaît sur la carte.
+                    {tx("Si différent du nom du compte, entrez le nom tel qu'il apparaît sur la carte.")}
                   </p>
                 </div>
 
                 {/* Billing Address Section */}
                 <div className="border-t border-line pt-4">
-                  <p className="eyebrow !mb-1.5">Adresse de facturation (optionnel)</p>
+                  <p className="eyebrow !mb-1.5">{tx("Adresse de facturation (optionnel)")}</p>
                   <p className="text-[12px] text-ink-mute mb-4 leading-relaxed">
-                    Certaines banques requièrent l'adresse de facturation pour la vérification.
+                    {tx("Certaines banques requièrent l'adresse de facturation pour la vérification.")}
                   </p>
                   
                   <div className="space-y-4">
                     <div>
                       <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                        Adresse
+                        {tx("Adresse")}
                       </label>
                       <input
                         type="text"
                         value={formData.billingAddress}
                         onChange={(e) => setFormData({ ...formData, billingAddress: e.target.value })}
                         className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                        placeholder="123 Rue de la Paix"
+                        placeholder={tx("123 Rue de la Paix")}
                       />
                     </div>
                     
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Ville
+                          {tx("Ville")}
                         </label>
                         <input
                           type="text"
                           value={formData.billingCity}
                           onChange={(e) => setFormData({ ...formData, billingCity: e.target.value })}
                           className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
-                          placeholder="Ouagadougou"
+                          placeholder={tx("Ouagadougou")}
                         />
                       </div>
                       
                       <div>
                         <label className="block text-[12px] font-semibold text-ink mb-1.5">
-                          Pays
+                          {tx("Pays")}
                         </label>
                         <select
                           value={formData.billingCountry}
                           onChange={(e) => setFormData({ ...formData, billingCountry: e.target.value })}
                           className="w-full h-11 px-3.5 border border-line rounded-lg bg-paper text-[14px] text-ink placeholder:text-ink-mute/60 focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 transition-shadow"
                         >
-                          <option value="">Sélectionner un pays</option>
-                          <option value="BF">Burkina Faso</option>
-                          <option value="CI">Côte d'Ivoire</option>
-                          <option value="GH">Ghana</option>
-                          <option value="ML">Mali</option>
-                          <option value="NE">Niger</option>
-                          <option value="SN">Sénégal</option>
-                          <option value="TG">Togo</option>
-                          <option value="NG">Nigeria</option>
-                          <option value="KE">Kenya</option>
-                          <option value="ZA">Afrique du Sud</option>
-                          <option value="FR">France</option>
-                          <option value="US">États-Unis</option>
-                          <option value="CA">Canada</option>
-                          <option value="GB">Royaume-Uni</option>
+                          <option value="">{tx("Sélectionner un pays")}</option>
+                          <option value="BF">{tx("Burkina Faso")}</option>
+                          <option value="CI">{tx("Côte d'Ivoire")}</option>
+                          <option value="GH">{tx("Ghana")}</option>
+                          <option value="ML">{tx("Mali")}</option>
+                          <option value="NE">{tx("Niger")}</option>
+                          <option value="SN">{tx("Sénégal")}</option>
+                          <option value="TG">{tx("Togo")}</option>
+                          <option value="NG">{tx("Nigeria")}</option>
+                          <option value="KE">{tx("Kenya")}</option>
+                          <option value="ZA">{tx("Afrique du Sud")}</option>
+                          <option value="FR">{tx("France")}</option>
+                          <option value="US">{tx("États-Unis")}</option>
+                          <option value="CA">{tx("Canada")}</option>
+                          <option value="GB">{tx("Royaume-Uni")}</option>
                         </select>
                       </div>
                     </div>
@@ -756,17 +758,17 @@ export default function GuestCheckoutForm({
 
           <div className="border-t border-line pt-4 space-y-1.5">
             <div className="flex justify-between text-[13px] text-ink-mute">
-              <span>Sous-total</span>
+              <span>{tx("Sous-total")}</span>
               <span className="tabular-nums text-ink">{formatCheckoutPrice(totalAmount, currency)}</span>
             </div>
             {addonTotal > 0 && (
               <div className="flex justify-between text-[13px] text-ink-mute">
-                <span>Options &amp; services</span>
+                <span>{tx("Options & services")}</span>
                 <span className="tabular-nums text-brand font-semibold">+{formatCheckoutPrice(addonTotal, currency)}</span>
               </div>
             )}
             <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-line">
-              <span className="text-[14px] font-bold text-ink">Total</span>
+              <span className="text-[14px] font-bold text-ink">{tx("Total")}</span>
               <span
                 className="text-[20px] font-bold text-ink tabular-nums tracking-tight"
                 style={{ fontFamily: '"Plus Jakarta Sans", Inter, sans-serif' }}
@@ -784,11 +786,11 @@ export default function GuestCheckoutForm({
             {submitting ? (
               <>
                 <Loader className="h-5 w-5 animate-spin" />
-                <span>Traitement en cours…</span>
+                <span>{tx("Traitement en cours…")}</span>
               </>
             ) : (
               <>
-                <span>Payer</span>
+                <span>{tx("Payer")}</span>
                 <span className="tabular-nums">{formatCheckoutPrice(buyerPayableTotal(totalAmount, addonTotal), currency)}</span>
                 <span aria-hidden>→</span>
               </>

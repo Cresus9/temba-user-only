@@ -1,3 +1,4 @@
+import { dateLocale, getActiveLocale } from '../i18n/locale';
 /**
  * Parse a date-only string (YYYY-MM-DD or ISO with time) as local midnight.
  * Using `new Date("YYYY-MM-DD")` parses as UTC 00:00 which shifts back by one day
@@ -53,7 +54,7 @@ export function formatCalendarDate(
     year: 'numeric',
   },
   timeZone: string = DEFAULT_EVENT_TZ,
-  locale = 'fr-FR',
+  locale = dateLocale(),
 ): string {
   if (!iso) return '';
   const datePart = String(iso).split('T')[0];
@@ -86,6 +87,11 @@ export function isPlaceholderEmail(email?: string | null): boolean {
 const XOF_LABELS = new Set(['XOF', 'FCFA', 'XOF FCFA', 'CFA', 'F CFA']);
 
 export function formatXofAmount(amount: number): string {
+  if (getActiveLocale() === 'en') {
+    const digits = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+      .format(Math.round(Number(amount) || 0));
+    return `${digits} FCFA`;
+  }
   const digits = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
     .format(Math.round(Number(amount) || 0))
     .replace(/[\u00a0\u202f ]/g, '\u202f');
@@ -97,7 +103,7 @@ export const formatCurrency = (amount: number, currency: string = 'XOF'): string
   if (XOF_LABELS.has(normalizedCurrency)) {
     return formatXofAmount(amount);
   }
-  return new Intl.NumberFormat('fr-FR', {
+  return new Intl.NumberFormat(dateLocale(), {
     style: 'currency',
     currency: normalizedCurrency,
   }).format(amount);
