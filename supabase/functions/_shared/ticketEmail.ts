@@ -18,6 +18,7 @@ import {
   type PaidChannelDecision,
 } from "./ticketChannel.ts";
 import { buildTicketPdf, qrPng, ticketQrPayload, type PdfAssets } from "./ticketPdf.ts";
+import { ticketTimeZone, ticketTimezoneLabel, ticketTimezoneShortName } from "./ticketLocale.ts";
 
 const TZ = "Africa/Ouagadougou";
 
@@ -67,7 +68,7 @@ export function formatWhen(date: string, time: string | null, zone: string) {
   };
 }
 
-function formatPaidAt(iso?: string | null) {
+function formatPaidAt(iso?: string | null, timezone?: string | null) {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -75,15 +76,15 @@ function formatPaidAt(iso?: string | null) {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: TZ,
+    timeZone: ticketTimeZone(timezone),
   }).format(date);
   const hm = new Intl.DateTimeFormat("fr-FR", {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-    timeZone: TZ,
+    timeZone: ticketTimeZone(timezone),
   }).format(date);
-  return `${day} à ${hm} (Ouagadougou)`;
+  return `${day} à ${hm} (${ticketTimezoneShortName(timezone)})`;
 }
 
 function methodLabel(raw?: string | null, charge?: { currency?: string | null; minor?: number | null }) {
@@ -220,7 +221,7 @@ export async function sendTicketEmailForPayment(
 
   const { data: event } = await supabase
     .from("events")
-    .select("title, date, time, timezone, venue, location, city, image_url")
+    .select("title, date, time, timezone, currency, venue, location, city, image_url")
     .eq("id", order.event_id)
     .maybeSingle();
   if (!event?.title) return;
@@ -353,7 +354,7 @@ export async function sendTicketEmailForPayment(
       dateLabel: when.short.split("·")[0].trim(),
       timeLabel: clock(time) || "—",
       subjectDate: multiDate ? `${dateCount} dates` : when.subject,
-      timezoneLabel: "Heure de Ouagadougou",
+      timezoneLabel: ticketTimezoneLabel(event.timezone),
       venueLine: venue,
       mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`,
       posterUrl: event.image_url,
@@ -367,10 +368,12 @@ export async function sendTicketEmailForPayment(
       orderRef: String(order.id).slice(0, 8).toUpperCase(),
       paymentRef: String(payment.id).slice(0, 8).toUpperCase(),
       paidBy: phone ? `${paid} · ${phone}` : paid,
-      paidAt: formatPaidAt(payment.completed_at),
+      paidAt: formatPaidAt(payment.completed_at, event.timezone),
       ticketsUrl: order.user_id ? "https://tembas.com/profile/my-tickets" : "https://tembas.com/find-tickets",
       guestHint: !order.user_id,
       hidePayment: hidePayment(Number(order.total || 0), payment.payment_method),
+      // Event currency, not payments.charge_currency (card payments on XOF events can be charged in USD).
+      currency: event.currency || "XOF",
     };
     const orderRef = String(order.id).slice(0, 8).toUpperCase();
     try {
@@ -380,6 +383,7 @@ export async function sendTicketEmailForPayment(
         timeLabel: input.timeLabel,
         venueLine: venue,
         buyerName: input.buyerName,
+        currency: input.currency,
         orderRef,
         tickets: pdfTickets,
       }, await pdfAssets());

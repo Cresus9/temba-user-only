@@ -27,6 +27,7 @@ import {
 import { qrPng, ticketQrPayload } from "../_shared/ticketPdf.ts";
 import { redisIncrWithTtl } from "../_shared/upstash.ts";
 import { validateClaim } from "../_shared/freeTicketClaim.ts";
+import { ticketTimezoneLabel } from "../_shared/ticketLocale.ts";
 import { runWhatsAppTicketsForOrder } from "../_shared/whatsappTickets.ts";
 import { normalizeE164 } from "../_shared/whatsappPhone.ts";
 
@@ -89,7 +90,7 @@ function bytesToBase64(bytes: Uint8Array) {
 async function loadEventAndTier(supabase: any, slug: string) {
   const { data: event } = await supabase
     .from("events")
-    .select("id, slug, title, date, time, timezone, venue, location, city, image_url, status")
+    .select("id, slug, title, date, time, timezone, currency, venue, location, city, image_url, status")
     .eq("slug", slug)
     .eq("status", "PUBLISHED")
     .maybeSingle();
@@ -158,7 +159,8 @@ async function sendTicketEmail(opts: {
     dateLabel: when.short.split("·")[0].trim(),
     timeLabel: clock(event.time) || "—",
     subjectDate: when.subject,
-    timezoneLabel: "Heure de Ouagadougou",
+    timezoneLabel: ticketTimezoneLabel(event.timezone),
+    currency: event.currency || "XOF",
     venueLine: venue,
     mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`,
     posterUrl: event.image_url,

@@ -1,3 +1,4 @@
+import { formatTicketMoney } from "./ticketLocale.ts";
 /** Shared HTML for Resend. Table layout + inline styles only.
  * Visual language adapted from 21st.dev Email Verification Card
  * (diarmuradi/verification-1) and Minimal Welcome Onboarding
@@ -337,14 +338,8 @@ export interface TicketEmailInput {
   ticketsUrl: string;
   guestHint: boolean;
   hidePayment: boolean;
-}
-
-function fcfa(amount: number) {
-  const n = Math.round(Number(amount) || 0);
-  const formatted = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
-    .format(n)
-    .replace(/[\u00a0\u202f]/g, "\u202f");
-  return `${formatted}\u00a0FCFA`;
+  /** Event currency (`events.currency`). Missing / XOF → FCFA, exactly as before. */
+  currency?: string | null;
 }
 
 function row(label: string, value: string) {
@@ -383,7 +378,7 @@ function ticketBlock(input: TicketEmailInput, ticket: TicketEmailTicket, index: 
        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="tkin-body" style="padding:0;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
           ${holder ? field("Détenteur", escapeHtml(holder)) : ""}
-          ${field("Catégorie", `${escapeHtml(ticket.name.trim())}<span style="display:block;margin-top:1px;font:500 12.5px/1.3 'Inter',Helvetica,Arial,sans-serif;color:#5E6178;">${fcfa(ticket.price)}</span>`)}
+          ${field("Catégorie", `${escapeHtml(ticket.name.trim())}<span style="display:block;margin-top:1px;font:500 12.5px/1.3 'Inter',Helvetica,Arial,sans-serif;color:#5E6178;">${formatTicketMoney(ticket.price, input.currency)}</span>`)}
           ${field("Lieu", escapeHtml(input.venueLine))}
           ${field("Billet · Commande", `${index + 1}/${input.tickets.length} · ${escapeHtml(input.orderRef)}`, true)}
           <tr><td style="border-top:1px solid #E6E7EE;padding:10px 0 0;">
@@ -424,7 +419,7 @@ export function ticketEmailHtml(input: TicketEmailInput): string {
     (line.group && line.group !== lastGroup && (lastGroup = line.group)
       ? `<tr><td colspan="2" class="ink" style="padding:12px 0 2px;font:700 12px/1.3 'Inter',Helvetica,Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#3D3FE2;">${escapeHtml(line.group)}</td></tr>`
       : "") +
-    `<tr><td class="ink" style="padding:8px 0;font:500 14px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#03061E;">${escapeHtml(line.label)}</td><td class="ink" align="right" style="padding:8px 0;font:600 14px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#03061E;white-space:nowrap;">${fcfa(line.amount)}</td></tr>`,
+    `<tr><td class="ink" style="padding:8px 0;font:500 14px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#03061E;">${escapeHtml(line.label)}</td><td class="ink" align="right" style="padding:8px 0;font:600 14px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#03061E;white-space:nowrap;">${formatTicketMoney(line.amount, input.currency)}</td></tr>`,
   ).join("");
   const payRows = input.hidePayment ? "" : `
     <tr><td class="mute" style="padding:6px 0;font:500 13px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#6B6F86;">Payé par</td><td class="ink" align="right" style="padding:6px 0;font:600 13px/1.4 'Inter',Helvetica,Arial,sans-serif;color:#03061E;">${escapeHtml(input.paidBy || "")}</td></tr>
@@ -522,7 +517,7 @@ ${input.tickets.map((ticket, index) => ticketBlock(input, ticket, index)).join("
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
     ${lines}
     <tr><td class="ink" style="padding:12px 0 10px;border-top:1px solid #E4E6F0;font:700 15px/1.3 'Inter',Helvetica,Arial,sans-serif;color:#03061E;">Total payé</td>
-        <td class="ink" align="right" style="padding:12px 0 10px;border-top:1px solid #E4E6F0;font:800 18px/1.3 'Inter Tight','Inter',Helvetica,Arial,sans-serif;color:#03061E;">${fcfa(input.total)}</td></tr>
+        <td class="ink" align="right" style="padding:12px 0 10px;border-top:1px solid #E4E6F0;font:800 18px/1.3 'Inter Tight','Inter',Helvetica,Arial,sans-serif;color:#03061E;">${formatTicketMoney(input.total, input.currency)}</td></tr>
   </table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E4E6F0;">
     ${payRows}
