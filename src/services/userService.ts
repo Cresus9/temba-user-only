@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase-client';
 import { fetchUserCreditBalanceFromSupabase } from './creditService';
 import { calendarDayInZone } from '../utils/formatters';
+import { eventToday } from '../utils/eventDisplay';
 import { withAppAuthRetry } from '../lib/sessionAuth';
 import { SessionExpiredError } from '../lib/sessionLifecycle';
 
@@ -86,6 +87,7 @@ class UserService {
           time,
           location,
           city,
+          timezone,
           image_url,
           status,
           slug
@@ -124,8 +126,9 @@ class UserService {
       return Array.isArray(type) ? type[0] : type;
     };
     const dayOf = (ticket: { event: unknown }) => String(eventOf(ticket)?.date || '').split('T')[0];
-    const upcomingTickets = userTickets.filter((ticket) => dayOf(ticket) >= today);
-    const pastTickets = userTickets.filter((ticket) => dayOf(ticket) && dayOf(ticket) < today);
+    const todayOf = (ticket: { event: unknown }) => eventToday((eventOf(ticket) ?? {}) as { timezone?: string | null }, today);
+    const upcomingTickets = userTickets.filter((ticket) => dayOf(ticket) >= todayOf(ticket));
+    const pastTickets = userTickets.filter((ticket) => dayOf(ticket) && dayOf(ticket) < todayOf(ticket));
     const totalTickets = userTickets.length;
     const sortedUpcoming = [...upcomingTickets].sort((a, b) => dayOf(a).localeCompare(dayOf(b)));
     const soonest = sortedUpcoming[0];

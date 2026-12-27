@@ -27,8 +27,8 @@ export function isSlotSoldOut(row: ScheduleSlot): boolean {
 }
 
 /** Past = outside the same 12h listing window used on public listings. */
-export function isSlotPast(row: ScheduleSlot, now: Date | string = new Date()): boolean {
-  return !isWithinListingWindow(slotDay(row), now, row.start_time, row.end_time);
+export function isSlotPast(row: ScheduleSlot, now: Date | string = new Date(), timeZone?: string | null): boolean {
+  return !isWithinListingWindow(slotDay(row), now, row.start_time, row.end_time, timeZone);
 }
 
 export function isSlotUnavailable(row: ScheduleSlot, now: Date | string = new Date()): boolean {
@@ -36,8 +36,8 @@ export function isSlotUnavailable(row: ScheduleSlot, now: Date | string = new Da
 }
 
 /** Upcoming séances, including sold-out ones still inside the listing window. Past rows drop out. */
-export function upcomingSlots<T extends ScheduleSlot>(rows: T[], now: Date | string = new Date()): T[] {
-  return rows.filter((row) => !isSlotPast(row, now));
+export function upcomingSlots<T extends ScheduleSlot>(rows: T[], now: Date | string = new Date(), timeZone?: string | null): T[] {
+  return rows.filter((row) => !isSlotPast(row, now, timeZone));
 }
 
 export function groupSlotsByDay<T extends ScheduleSlot>(rows: T[]): { day: string; slots: T[] }[] {

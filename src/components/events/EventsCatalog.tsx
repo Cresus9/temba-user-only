@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import EventCard from '../EventCard';
 import { Event } from '../../types/event';
 import { calendarDayInZone } from '../../utils/formatters';
+import { eventToday } from '../../utils/eventDisplay';
 import { categoryLabelFr, eventPricePresentation, SHOW_FREE_FROM_ZERO_PRICE } from '../../utils/labels';
 
 export interface CatalogFilters {
@@ -95,7 +96,7 @@ export default function EventsCatalog({
         if (!blob.includes(filters.location.toLowerCase())) return false;
       }
       if (filters.category && !namesOf(event).some((n) => n === filters.category || categoryLabelFr(n) === filters.category)) return false;
-      if (filters.date && !event.is_permanent && !inWhen(event.date, filters.date, today)) return false;
+      if (filters.date && !event.is_permanent && !inWhen(event.date, filters.date, eventToday(event, today))) return false;
       if (freeOnly && eventPricePresentation(event).tone !== 'free') return false;
       if (q) {
         const blob = `${event.title} ${event.location} ${event.city ?? ''} ${namesOf(event).join(' ')}`.toLowerCase();
