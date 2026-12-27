@@ -8,6 +8,8 @@
  * fails) every function here falls back to the regular ticket_types.price.
  */
 
+import { roundPricePreservingCents } from './currencyAmount';
+
 export const PRICE_TIME_ZONE = 'Africa/Ouagadougou';
 
 export interface EffectivePrice {
@@ -62,8 +64,8 @@ export function normalizeEffectivePrice(raw: unknown): EffectivePrice | null {
 
   return {
     ticket_type_id: id,
-    price: Math.round(price),
-    original_price: promo ? Math.round(original as number) : null,
+    price: roundPricePreservingCents(price),
+    original_price: promo ? roundPricePreservingCents(original as number) : null,
     discount_percent: promo ? Math.floor(percent as number) : null,
     tier_label: promo ? (typeof row.tier_label === 'string' && row.tier_label.trim() ? row.tier_label.trim() : 'Prévente') : null,
     ends_at: promo && typeof row.ends_at === 'string' ? row.ends_at : null,
