@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { mapUnclaimedOrganizerToDisplay } from '../utils/organizerDisplay';
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import {
   CalendarBlank,
@@ -104,7 +105,22 @@ function cacheEventDetail(event: Event) {
   if (slug) queryCache.set(`event:${slug}`, event, TTL.EVENT_DETAIL);
 }
 
-async function fetchOrganizerProfile(organizerId: string) {
+async function fetchOrganizerProfile(organizerId: string | null, unclaimedOrganizerId?: string | null) {
+  if (unclaimedOrganizerId) {
+    const { data: unclaimed } = await supabase
+      .from('unclaimed_organizers')
+      .select('name, logo_url, slug, status')
+      .eq('id', unclaimedOrganizerId)
+      .eq('status', 'UNCLAIMED')
+      .maybeSingle();
+
+    if (unclaimed) {
+      return mapUnclaimedOrganizerToDisplay(unclaimed);
+    }
+  }
+
+  if (!organizerId) return null;
+
   const { data: orgProfile } = await supabase
     .from('organizer_profiles')
     .select('business_name, logo_url, slug, verification_status')
@@ -339,12 +355,13 @@ export default function EventDetails() {
         setLoading(false);
 
         const organizerId: string | null = (data as any).organizer_id ?? null;
+        const unclaimedOrganizerId: string | null = (data as any).unclaimed_organizer_id ?? null;
         const venueId: string | null = (data as any).venue_id ?? null;
 
         const venuePromise = venueId ? fetchVenueSummary(venueId) : Promise.resolve(null);
 
         const [organizerResult, artistsResult, venueResult, datesResult] = await Promise.allSettled([
-          organizerId ? fetchOrganizerProfile(organizerId) : Promise.resolve(null),
+          organizerId || unclaimedOrganizerId ? fetchOrganizerProfile(organizerId, unclaimedOrganizerId) : Promise.resolve(null),
           fetchConfirmedArtists(data.id),
           venuePromise,
           fetchEventDates(data.id),

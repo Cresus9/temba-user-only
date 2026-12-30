@@ -124,29 +124,85 @@ export default function OrganizerProfile() {
   const fetchOrganizer = async () => {
     setLoading(true);
     try {
-      // Try by slug first, fallback to id for backwards compat
-      const { data: org, error } = await supabase
+      // Try verified/real organizer_profiles first
+      const { data: org } = await supabase
         .from('organizer_profiles')
         .select('*')
         .eq('slug', slug)
-        .single();
+        .maybeSingle();
 
-      if (error || !org) {
+      if (org) {
+        setOrganizer(org);
+        const { data: eventsData } = await supabase
+          .from('events')
+          .select('id, slug, title, date, time, location, image_url, price, currency, timezone, status, tickets_sold, capacity')
+          .eq('organizer_id', org.organizer_id)
+          .eq('status', 'PUBLISHED')
+          .order('date', { ascending: true });
+        setEvents(eventsData || []);
+        return;
+      }
+
+      // Fallback: unclaimed organizer profile (public fields only, never shown as verified)
+      const { data: unclaimed } = await supabase
+        .from('unclaimed_organizers')
+        .select('id, name, bio, logo_url, cover_image_url, slug, city, country_code, website, social_links, status, claimed_by, created_at')
+        .eq('slug', slug)
+        .in('status', ['UNCLAIMED', 'CLAIMED'])
+        .maybeSingle();
+
+      if (!unclaimed) {
         setNotFound(true);
         return;
       }
 
-      setOrganizer(org);
+      // If already claimed, load the real organizer profile
+      if (unclaimed.status === 'CLAIMED' && unclaimed.claimed_by) {
+        const { data: claimedOrg } = await supabase
+          .from('organizer_profiles')
+          .select('*')
+          .eq('organizer_id', unclaimed.claimed_by)
+          .maybeSingle();
+        if (claimedOrg) {
+          setOrganizer(claimedOrg);
+          const { data: claimedEvents } = await supabase
+            .from('events')
+            .select('id, slug, title, date, time, location, image_url, price, currency, timezone, status, tickets_sold, capacity')
+            .eq('organizer_id', claimedOrg.organizer_id)
+            .eq('status', 'PUBLISHED')
+            .order('date', { ascending: true });
+          setEvents(claimedEvents || []);
+          return;
+        }
+      }
 
-      // Fetch all events for this organizer
-      const { data: eventsData } = await supabase
+      const mergedSocial = {
+        ...(unclaimed.social_links || {}),
+        ...(unclaimed.website ? { website: unclaimed.website } : {}),
+      };
+      setOrganizer({
+        organizer_id: unclaimed.id,
+        business_name: unclaimed.name,
+        bio: unclaimed.bio,
+        logo_url: unclaimed.logo_url,
+        cover_image_url: unclaimed.cover_image_url,
+        slug: unclaimed.slug,
+        city: unclaimed.city,
+        country_code: unclaimed.country_code,
+        social_links: mergedSocial,
+        verification_status: 'UNCLAIMED',
+        followers_count: 0,
+        created_at: unclaimed.created_at,
+      });
+
+      const { data: unclaimedEvents } = await supabase
         .from('events')
         .select('id, slug, title, date, time, location, image_url, price, currency, timezone, status, tickets_sold, capacity')
-        .eq('organizer_id', org.organizer_id)
+        .eq('unclaimed_organizer_id', unclaimed.id)
         .eq('status', 'PUBLISHED')
         .order('date', { ascending: true });
 
-      setEvents(eventsData || []);
+      setEvents(unclaimedEvents || []);
     } catch {
       setNotFound(true);
     } finally {
